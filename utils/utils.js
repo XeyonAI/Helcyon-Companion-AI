@@ -38,7 +38,7 @@ window.addEventListener('resize', () => {
   hwuiPositionToastHost(document.getElementById('character-thoughts-toast'));
 });
 
-function hwuiToast(message, kind = 'success', ms = 2200, placement = 'bottom') {
+function hwuiToastHost(placement) {
   const hostId = placement === 'top' ? 'hwui-toast-host-top' : 'hwui-toast-host';
   let host = document.getElementById(hostId);
   if (!host) {
@@ -48,6 +48,26 @@ function hwuiToast(message, kind = 'success', ms = 2200, placement = 'bottom') {
     document.body.appendChild(host);
   }
   hwuiPositionToastHost(host);
+  return host;
+}
+
+// Persistent toast for work with no known duration; stays until dismiss().
+// Colours come from the active theme (.hwui-toast-loading in style.css).
+function hwuiLoadingToast(message) {
+  const el = document.createElement('div');
+  el.className = 'hwui-toast-loading';
+  el.setAttribute('role', 'status');
+  const spinner = document.createElement('span');
+  spinner.className = 'hwui-toast-spinner';
+  const text = document.createElement('span');
+  text.textContent = message;
+  el.append(spinner, text);
+  hwuiToastHost('bottom').appendChild(el);
+  return { dismiss() { el.remove(); } };
+}
+
+function hwuiToast(message, kind = 'success', ms = 2200, placement = 'bottom') {
+  const host = hwuiToastHost(placement);
   const c = ({
     success: { bg:'#13361f', border:'#2a6a4a', fg:'#aef0c8' },
     error:   { bg:'#3a1414', border:'#8a2424', fg:'#ffb0b0' },
@@ -1550,8 +1570,19 @@ async function processQueue() {
         }, 50);
 
         const thisAudio = currentAudio;
+        let avatarBufferTimer = null;
+        const avatarPlayback = {audio:thisAudio, url:audioUrl, engine:ttsEngine, bufferMs:0};
+        // Optional avatar consumers observe this exact audio element; playback
+        // never waits for animation or a worker response.
+        if ((ttsEngine === 'qwen-fast' || ttsEngine === 'qwentts-cpp') && typeof CustomEvent === 'function') {
+          try { window.dispatchEvent(new CustomEvent('hwui-avatar-audio', {detail:avatarPlayback})); } catch (_) {}
+        }
         // Handlers only touch shared state if this element is still the current one.
         const release = () => {
+          if (avatarBufferTimer !== null) clearTimeout(avatarBufferTimer);
+          if (typeof CustomEvent === 'function') {
+            try { window.dispatchEvent(new CustomEvent('hwui-avatar-end', {detail:{audio:thisAudio}})); } catch (_) {}
+          }
           clearInterval(prefetchInterval);
       revokeTTSObjectURL(audioUrl);
           if (currentAudio === thisAudio) {
@@ -1562,7 +1593,9 @@ async function processQueue() {
         };
         thisAudio.onended = release;
         thisAudio.onerror = release;
-        thisAudio.play().catch(release);
+        const beginPlayback = () => { if (currentAudio === thisAudio && !isStale()) thisAudio.play().catch(release); };
+        const bufferMs = Math.max(0, Math.min(700, Number(avatarPlayback.bufferMs) || 0));
+        if (bufferMs) avatarBufferTimer = setTimeout(beginPlayback, bufferMs); else beginPlayback();
       });
       if (isStale()) return;
 

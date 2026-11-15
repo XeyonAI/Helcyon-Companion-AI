@@ -8,6 +8,7 @@ from chat_message_metadata import (
     CHAT_IMAGES_DIRNAME,
     chat_directories,
     copy_chat_metadata,
+    copy_web_context,
     delete_chat_metadata,
     get_chat_author_note,
     load_chat_metadata,
@@ -21,6 +22,7 @@ from chat_message_metadata import (
 from character_routes import character_display_name, chat_owner_key, known_character_keys
 from context_scope import chat_filename_is_plain
 import path_safety
+import conversation_management as conversation_management
 
 print("✅ chat_routes blueprint loaded")
 
@@ -109,6 +111,65 @@ def _format_chat_messages(messages, char_name):
 chat_bp = Blueprint("chat_bp", __name__)
 CHATS_DIR = os.path.join(os.getcwd(), "chats")  # Legacy global chats
 PROJECTS_DIR = os.path.join(os.getcwd(), "projects")
+
+
+@chat_bp.before_app_request
+def guard_managed_chat_write():
+    """Serialise chat mutations with reviewed operations; refuse retired/stale saves.
+
+    Unmanaged conversations retain the legacy save contract. A reviewed edit or
+    restore increments the revision, so an already-open stale client must reopen.
+    """
+    if request.method not in ("GET", "POST", "DELETE") or not (
+        request.path.startswith('/chats/') or request.path == '/save_chat'
+    ) or request.path.startswith('/chats/manage/'):
+        return None
+    from flask import g
+    from project_routes import bind_request_project
+    binding_error = bind_request_project()
+    if binding_error is not None:
+        return binding_error
+    conversation_management.LOCK.acquire()
+    g._managed_chat_lock = True
+    data = request.get_json(silent=True) or {}
+    filename = data.get('filename') or data.get('old_filename') or data.get('source_filename')
+    if request.path.startswith(('/chats/delete/', '/chats/open/')):
+        filename = (request.view_args or {}).get('filename')
+    if not filename or not chat_filename_is_plain(filename):
+        return None
+    try:
+        chats = get_chats_dir()
+        if conversation_management.is_retired(chats, filename):
+            return jsonify({'error': 'This conversation was removed or moved. Reopen the current conversation.',
+                            'code': 'chat_retired'}), 409
+        if request.path in ('/chats/save', '/chats/update', '/save_chat'):
+            expected = conversation_management.revision(chats, filename)
+            supplied = str(request.headers.get('X-HWUI-Chat-Revision', data.get('management_revision', '0')))
+            if str(expected) != supplied:
+                return jsonify({'error': 'This conversation changed through management. Reopen it before saving.',
+                                'code': 'chat_revision_changed'}), 409
+    except (ValueError, OSError):
+        return jsonify({'error': 'Conversation protection state could not be verified.'}), 409
+
+
+@chat_bp.teardown_app_request
+def release_managed_chat_lock(error=None):
+    from flask import g
+    if getattr(g, '_managed_chat_lock', False):
+        g._managed_chat_lock = False
+        conversation_management.LOCK.release()
+
+
+@chat_bp.after_app_request
+def announce_chat_revision(response):
+    if response.status_code < 300 and (request.path.startswith('/chats/open/') or
+                                      request.path in ('/chats/save', '/chats/update', '/save_chat')):
+        filename = (request.view_args or {}).get('filename')
+        if not filename:
+            filename = (request.get_json(silent=True) or {}).get('filename')
+        if filename and chat_filename_is_plain(filename):
+            response.headers['X-HWUI-Chat-Revision'] = str(conversation_management.revision(get_chats_dir(), filename))
+    return response
 
 def get_active_project():
     """The project this request belongs to.
@@ -266,6 +327,8 @@ def list_chats():
     
     for f in files:
         if f.endswith(".txt"):
+            if conversation_management.is_retired(chats_dir, f):
+                continue
             filepath = os.path.join(chats_dir, f)
             
             # Get file stats
@@ -646,6 +709,9 @@ def open_chat(filename):
     if filepath is None:
         return _invalid_chat_name()
 
+    if conversation_management.is_retired(chats_dir, filename):
+        return jsonify({'error': 'Conversation was removed or moved.', 'code': 'chat_retired'}), 409
+
     if not os.path.exists(filepath):
         return jsonify({"error": "Chat not found"}), 404
 
@@ -796,6 +862,8 @@ def rename_chat():
     
     if os.path.exists(new_path) and old_path != new_path:
         return jsonify({"error": "A chat with that name already exists"}), 409
+    if old_path != new_path and conversation_management.is_retired(chats_dir, new_filename):
+        return jsonify({'error': 'That filename is reserved for conversation recovery.'}), 409
 
     try:
         stabilize_chat_roles(chats_dir, old_filename)
@@ -804,6 +872,7 @@ def rename_chat():
     
     os.rename(old_path, new_path)
     move_chat_metadata(chats_dir, old_filename, chats_dir, new_filename)
+    conversation_management.set_title_source(chats_dir, new_filename, 'user')
     _move_chat_pin(old_filename, new_filename)
     print(f"✏️ Renamed: {old_filename} → {new_filename}")
     
@@ -833,7 +902,7 @@ def new_chat():
     if filepath is None:
         return _invalid_chat_name()
 
-    while os.path.exists(filepath):
+    while os.path.exists(filepath) or conversation_management.is_retired(chats_dir, filename):
         filename = f"{char_name} - New Chat ({counter}) - {date_str}.txt"
         filepath = _request_chat_path(chats_dir, filename)
         counter += 1
@@ -842,27 +911,29 @@ def new_chat():
     with open(filepath, "w", encoding="utf-8") as f:
         f.write("")
     chat_meta = save_chat_metadata(chats_dir, filename, [])
+    conversation_management.set_title_source(chats_dir, filename, 'default')
     
     print(f"📝 Created new chat: {filename}")
     return jsonify({"filename": filename, "chat_id": chat_meta["chat_id"]})
 # --------------------------------------------------
 # Auto-name Chat (from first user message)
 # --------------------------------------------------
-def _deterministic_chat_title(first_message):
-    """Five-word fallback when the coordinated model call is unavailable."""
-    import re as _re
-    text = _re.sub(r'[*_#`>]', '', str(first_message or ''))
-    sentence = _re.split(r'[.!?]', text)[0].strip() or text
-    return ' '.join(sentence.split()[:5])
-
-
 @chat_bp.route("/chats/auto-name", methods=["POST"])
 def auto_name_chat():
     import re as _re
 
     data = request.get_json() or {}
     old_filename = data.get("filename", "")
-    first_message = data.get("first_message", "").strip()
+    first_message = str(data.get("first_message") or "").strip()
+    messages = data.get("messages")
+    if isinstance(messages, list):
+        turns = [{"role": m["role"], "content": m["content"]} for m in messages
+                 if isinstance(m, dict) and m.get("role") in ("user", "assistant")
+                 and isinstance(m.get("content"), str) and m["content"].strip()
+                 and not m.get("is_opening_line")]
+        if turns:
+            first_message = json.dumps(turns, ensure_ascii=False)
+
 
     if not old_filename or not first_message:
         return jsonify({"error": "Missing filename or first_message"}), 400
@@ -875,12 +946,15 @@ def auto_name_chat():
     if not os.path.exists(old_path):
         return jsonify({"error": "Chat not found"}), 404
 
+    if (load_chat_metadata(chats_dir, old_filename) or {}).get('title_source') == 'user':
+        return jsonify({'success': True, 'skipped': True, 'new_filename': old_filename})
+
     # The app callback checks the live model, chat lifetime, model swap and
-    # local slot lease together. Only a failed/unavailable call uses word-chop.
+    # local slot lease together. Failed naming remains eligible for a later retry.
     title_generator = current_app.extensions.get("hwui_semantic_chat_title")
     raw_name = title_generator(first_message) if title_generator else None
     if not raw_name:
-        raw_name = _deterministic_chat_title(first_message)
+        return jsonify({"success": True, "skipped": True, "new_filename": old_filename})
 
     # Capitalise + strip illegal filename chars
     raw_name = raw_name[:1].upper() + raw_name[1:] if raw_name else 'New Chat'
@@ -926,7 +1000,7 @@ def auto_name_chat():
     # Collision guard
     counter = 1
     base = new_name_no_ext
-    while os.path.exists(new_path) and new_path != old_path:
+    while (os.path.exists(new_path) and new_path != old_path) or conversation_management.is_retired(chats_dir, new_filename):
         new_filename = f"{base} ({counter}).txt"
         new_path = os.path.join(chats_dir, new_filename)
         counter += 1
@@ -936,6 +1010,7 @@ def auto_name_chat():
 
     os.rename(old_path, new_path)
     move_chat_metadata(chats_dir, old_filename, chats_dir, new_filename)
+    conversation_management.set_title_source(chats_dir, new_filename, 'generated')
     _move_chat_pin(old_filename, new_filename)
     print(f"🏷️ Auto-named: {old_filename} → {new_filename}")
     return jsonify({"success": True, "new_filename": new_filename})
@@ -955,12 +1030,10 @@ def delete_chat(filename):
         return jsonify({"error": "Chat not found"}), 404
     
     try:
-        os.remove(filepath)
-        delete_chat_metadata(chats_dir, filename)
-        pins = [name for name in _load_chat_pins() if name != filename]
-        _save_chat_pins(pins)
+        store = conversation_management.ConversationStore(os.getcwd(), _parse_chat_file)
+        recovery_id = store.remove(store.snapshot(get_active_project(), filename))
         print(f"🗑️ Deleted: {filename}")
-        return jsonify({"success": True, "deleted": filename})
+        return jsonify({"success": True, "deleted": filename, "recovery_id": recovery_id})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -1001,7 +1074,7 @@ def move_chat():
         base_new = filename[:-len(".txt")]
         new_filename = filename
         counter = 2
-        while os.path.exists(os.path.join(target_dir, new_filename)):
+        while os.path.exists(os.path.join(target_dir, new_filename)) or conversation_management.is_retired(target_dir, new_filename):
             new_filename = f"{base_new} ({counter}).txt"
             counter += 1
 
@@ -1284,7 +1357,7 @@ def copy_chat():
 
         new_filename = f"{base_new}.txt"
         counter = 2
-        while os.path.exists(os.path.join(chats_dir, new_filename)):
+        while os.path.exists(os.path.join(chats_dir, new_filename)) or conversation_management.is_retired(chats_dir, new_filename):
             new_filename = f"{base_new} ({counter}).txt"
             counter += 1
         
@@ -1407,11 +1480,14 @@ def branch_chat():
         # Avoid clobbering an existing branch of the same chat.
         new_filename = f"{base_new}.txt"
         counter = 2
-        while os.path.exists(os.path.join(chats_dir, new_filename)):
+        while os.path.exists(os.path.join(chats_dir, new_filename)) or conversation_management.is_retired(chats_dir, new_filename):
             new_filename = f"{base_new} ({counter}).txt"
             counter += 1
 
         _atomic_write_text(os.path.join(chats_dir, new_filename), truncated)
+        # Web context follows the branch; excerpts from a search the branch
+        # cut off are never sent (their searching turn is not in it).
+        copy_web_context(chats_dir, source_filename, chats_dir, new_filename)
         print(f"🌿 Branch created: {source_filename} → {new_filename} (kept {message_index} assistant turn(s))")
         return jsonify({"success": True, "new_filename": new_filename})
 

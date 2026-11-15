@@ -15,13 +15,11 @@ from tts_path_config import apply_tts_path_overrides
 BUILD_ROOT = Path(__file__).resolve().parent
 SETTINGS_PATH = BUILD_ROOT / "settings.json"
 QWENTTS_ROOT = BUILD_ROOT / "qwentts.cpp"
-ALLOWED_QUANTIZATIONS = {"Q8_0", "Q4_K_M", "Q3_K_M"}
 QWEN_FAST_TALKER_QUANTIZATIONS = {"Q8_0", "Q4_K_M"}
 # Talker KV-cache capacity in positions (--talker-max-seq). tts_routes.py imports these to
 # work out each request's exact generation budget for its cache-cap diagnostics, so the
 # launch value and the diagnostic can never drift apart.
 QWEN_FAST_TALKER_MAX_SEQ = 768
-QWENTTS_CPP_TALKER_MAX_SEQ = 4096
 
 
 def _load_settings() -> dict:
@@ -31,17 +29,6 @@ def _load_settings() -> dict:
         return {}
     except Exception as exc:
         raise RuntimeError(f"Could not read {SETTINGS_PATH}: {exc}") from exc
-
-
-def _load_quantization() -> str:
-    settings = _load_settings()
-    quantization = str(settings.get("qwentts_cpp_quantization", "Q8_0")).upper()
-    if quantization not in ALLOWED_QUANTIZATIONS:
-        raise RuntimeError(
-            f"Unsupported qwentts.cpp quantization {quantization!r}; "
-            f"choose one of {sorted(ALLOWED_QUANTIZATIONS)}"
-        )
-    return quantization
 
 
 def _first_file(candidates: list[Path], label: str) -> Path:
@@ -55,18 +42,16 @@ def _first_file(candidates: list[Path], label: str) -> Path:
 def build_command() -> list[str]:
     apply_tts_path_overrides(BUILD_ROOT)
     settings = _load_settings()
-    native_fast = settings.get("tts_engine") == "qwen-fast"
-    if native_fast:
-        quantization = str(settings.get("qwen_fast_talker_quantization", "Q8_0")).upper()
-        if quantization not in QWEN_FAST_TALKER_QUANTIZATIONS:
-            raise RuntimeError(
-                f"Unsupported qwen-fast talker quantization {quantization!r}; "
-                f"choose one of {sorted(QWEN_FAST_TALKER_QUANTIZATIONS)}"
-            )
-    else:
-        quantization = _load_quantization()
-    model_size = "0.6b" if native_fast else "1.7b"
-    port = 8767 if native_fast else 8768
+    if settings.get("tts_engine") != "qwen-fast":
+        raise RuntimeError("Native Qwen server requires the Qwen3-TTS Native 0.6B engine selection")
+    quantization = str(settings.get("qwen_fast_talker_quantization", "Q8_0")).upper()
+    if quantization not in QWEN_FAST_TALKER_QUANTIZATIONS:
+        raise RuntimeError(
+            f"Unsupported qwen-fast talker quantization {quantization!r}; "
+            f"choose one of {sorted(QWEN_FAST_TALKER_QUANTIZATIONS)}"
+        )
+    model_size = "0.6b"
+    port = 8767
 
     configured_exe = os.getenv("HWUI_QWENTTS_SERVER_EXE", "").strip()
     if configured_exe:
@@ -82,7 +67,7 @@ def build_command() -> list[str]:
 
     models_dir = Path(os.getenv("HWUI_QWENTTS_MODELS_DIR", str(QWENTTS_ROOT / "models")))
     # Keep the proven Q8 tokenizer/codec for the temporary Q4 talker A/B.
-    tokenizer_quantization = "Q8_0" if native_fast else ("Q4_K_M" if quantization == "Q3_K_M" else quantization)
+    tokenizer_quantization = "Q8_0"
     talker = _first_file(
         [models_dir / f"qwen-talker-{model_size}-base-{quantization}.gguf"],
         f"{model_size.upper()} Base {quantization} talker",
@@ -100,7 +85,7 @@ def build_command() -> list[str]:
         "--host", "127.0.0.1",
         "--port", str(port),
         "--lang", "English",
-        "--talker-max-seq", str(QWEN_FAST_TALKER_MAX_SEQ if native_fast else QWENTTS_CPP_TALKER_MAX_SEQ),
+        "--talker-max-seq", str(QWEN_FAST_TALKER_MAX_SEQ),
     ]
 
 

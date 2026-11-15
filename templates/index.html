@@ -7,7 +7,7 @@
        127.0.0.1 origin. -->
   <script src="/build_scope.js"></script>
   <title>Helcyon-WebUI</title>
-  <link rel="stylesheet" href="/style.css?v=27">
+  <link rel="stylesheet" href="/style.css?v=46">
   <link rel="stylesheet" href="/theme-files/midnight.css" id="active-theme-link">
   <script src="/static/text_scale.js?v=3" defer></script>
   <style>
@@ -116,7 +116,8 @@
   <!-- Shared desktop/mobile chat core: request, history and reply-cleaning
        rules used by BOTH pages (mobile.html loads the same file). Not deferred —
        page scripts below call HwuiChatCore during load. -->
-  <script src="/static/hwui_chat_core.js?v=4"></script>
+  <script src="/static/hwui_chat_core.js?v=16"></script>
+  <script src="/static/conversation_management.js?v=1"></script>
   <!-- JS Utils -->
   <script src="/utils/utils.js" defer></script>
   <script>
@@ -192,7 +193,7 @@
          name (so you can see what folder you're in without scrolling to the top
          of chat), and falls back to "Helcyon-WebUI" when in global chats.
          Updated in loadProjects(). -->
-    <div><strong id="topbar-title">Helcyon-WebUI</strong></div>
+    <div class="topbar-identity"><strong id="topbar-title">Helcyon-WebUI</strong><span id="active-model-label" aria-label="Active model" title="Active model"><span id="model-load-progress" aria-hidden="true" style="position:absolute; inset:0 auto 0 0; width:0; background:rgba(235,145,25,0.42); pointer-events:none;"></span><span id="active-model-label-text">Loading...</span></span></div>
 
     <!-- Electron-only window reload button. Sits in the fixed vertical stack
          beneath the config gear — moved out of
@@ -260,31 +261,8 @@
       }
     </script>
 
-    <!-- Model trigger and backend indicator — floating just below the top bar
-         at the left edge of the chat area. Keep the model first so the two
-         controls read in the same order as the header layout. -->
-    <div style="position:fixed; top:72px; left:calc(var(--chat-sidebar-width, 330px) + 26px); z-index:999; display:flex; align-items:center; gap:8px;">
-      <button id="model-display" onclick="toggleModelPicker()" title="Switch model" style="
-        background: rgba(74, 106, 138, 0.18);
-        border: 1px solid rgba(74, 106, 138, 0.75);
-        border-radius: 20px;
-        position: relative;
-        overflow: hidden;
-        padding: 7px 16px 7px 14px;
-        font-size: 14px;
-        color: #fff0cf;
-        cursor: pointer;
-        display: flex;
-        align-items: center;
-        gap: 7px;
-        white-space: nowrap;
-        max-width: 280px;
-        transition: border-color 0.15s, background 0.15s;
-      " onmouseover="this.style.borderColor='#4a6a8a'; this.style.background='rgba(74,106,138,0.28)'" onmouseout="this.style.borderColor='rgba(74,106,138,0.75)'; this.style.background='rgba(74,106,138,0.18)'">
-        <span id="model-load-progress" aria-hidden="true" style="position:absolute; inset:0 auto 0 0; width:0; background:rgba(74,106,138,0.35); pointer-events:none;"></span>
-        <span id="model-display-name" style="position:relative; z-index:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Loading...</span>
-        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="position:relative; z-index:1; flex-shrink:0; opacity:0.45;"><polyline points="6 9 12 15 18 9"></polyline></svg>
-      </button>
+    <!-- Read-only active model and existing backend status indicators. -->
+    <div id="backend-indicators">
       <!-- OpenAI active indicator -->
       <div id="openai-indicator" title="OpenAI backend active" style="display:none; align-items:center; gap:7px; background:rgba(0,180,100,0.12); border:1px solid rgba(0,200,100,0.35); border-radius:20px; padding:6px 14px; white-space:nowrap;">
         <span style="width:8px; height:8px; border-radius:50%; background:#00e87a; display:inline-block; box-shadow:0 0 6px #00e87a; flex-shrink:0;"></span>
@@ -310,8 +288,8 @@
     <div id="model-picker" style="
       display: none;
       position: fixed;
-      top: 110px;
-      left: 286px;
+      bottom: 82px;
+      right: 20px;
       background: var(--modal-bg, #1a1f2a);
       border: 1px solid var(--modal-border, #2d394b);
       border-radius: 10px;
@@ -721,6 +699,7 @@
         <!-- Input -->
         <div id="input-area" style="position:fixed;bottom:20px;left:var(--chat-sidebar-width,330px);right:0;z-index:9999;display:flex;flex-direction:column;align-items:center;pointer-events:none;background:transparent;padding:0;border:none;">
 
+
           <!-- Image Preview Strip -->
           <div id="image-preview-strip" style="display:none;padding:6px 0;gap:8px;flex-wrap:wrap;max-width:calc(var(--chat-width) - 100px);width:100%;pointer-events:all;"></div>
 
@@ -745,7 +724,7 @@
 
           <div id="reply-readiness" hidden role="status" aria-live="polite" style="pointer-events:none;color:var(--text-dim,#8ab4d4);font-size:12px;padding:0 12px 6px;max-width:calc(var(--chat-width) - 100px);box-sizing:border-box;"></div>
           <!-- Floating pill -->
-          <div id="input-row" style="pointer-events:all;display:flex;flex-direction:row;align-items:center;gap:6px;background:var(--container-bg,#131922);border:1px solid var(--sidebar-border,#2a2a2a);border-radius:16px;padding:7px 12px;box-shadow:0 4px 24px rgba(0,0,0,0.5);width:100%;max-width:calc(var(--chat-width) - 100px) !important;box-sizing:border-box;overflow:visible;">
+          <div id="input-row" style="pointer-events:all;display:flex;flex-direction:row;align-items:center;gap:6px;background:var(--input-bg,#0c1013);border:1px solid var(--input-border,#293d4b);border-radius:24px;padding:8px 8px;box-shadow:0 4px 18px rgba(0,0,0,0.18);width:100%;max-width:calc(var(--chat-width) - 100px) !important;box-sizing:border-box;overflow:visible;">
 
             <!-- + menu button -->
             <div id="input-menu-wrap" style="position:relative;flex-shrink:0;line-height:0;">
@@ -761,8 +740,9 @@
                 <button onclick="document.getElementById('chat-document-input').click(); closeInputMenu()" title="Attach a document for the model to read">📄 Attach Document</button>
                 <button onclick="openPasteTranscriptModal(); closeInputMenu()" title="Paste a transcript or text snippet as reference material">📋 Paste Transcript</button>
                 <div class="input-menu-divider"></div>
+                <button id="token-monitor-btn" onclick="toggleTokenMonitor(); closeInputMenu()" title="Token monitor">▣ Token Monitor</button>
                 <button onclick="manualSaveChat(); closeInputMenu()" id="save-chat-btn">💾 Save Chat</button>
-                <button onclick="endSession(); closeInputMenu()" title="Generate a memory summary">🧠 End Session</button>
+                <button onclick="endSession(event); closeInputMenu()" title="Generate a memory summary">🧠 End Session</button>
                 <button onclick="clearRuntimeState(); closeInputMenu()" title="Clear the live page state and reload this chat from disk">Clear Runtime State</button>
                 <button id="bench-chat-show-btn" onclick="showActiveBenchPanel(); closeInputMenu()" title="Restore the benchmark capture panel for this chat">&#127947; Show Bench Controls</button>
                 <div class="input-menu-divider"></div>
@@ -773,13 +753,39 @@
               </div>
             </div>
 
+            <!-- Shared text-entry surface for the quotation chip and typed question. -->
+            <div id="composer-text-field">
+              <div id="assistant-selection-attachment" hidden style="display:none;min-width:0;pointer-events:all;" aria-live="polite"></div>
             <!-- Textarea -->
             <textarea id="user-input" placeholder="Type your message here..."
-              style="flex:1 1 0%;width:0;height:34px;min-width:0;max-width:none;min-height:34px;max-height:320px;resize:vertical;border-radius:10px;padding:4px 12px;font-size:15px;box-sizing:border-box;margin:0;line-height:1.3;align-self:center;overflow-y:auto;"
+              style="flex:1 1 0%;width:0;height:30px;min-width:0;max-width:none;min-height:30px;max-height:320px;resize:vertical;border-radius:10px;padding:4px 12px;font-size:15px;box-sizing:border-box;margin:0;line-height:1.3;align-self:center;overflow-y:auto;"
               oninput="resizeChatInput(this); saveChatInputDraft();"></textarea>
+            </div>
 
             <!-- Right buttons -->
             <div id="input-right" style="display:flex;flex-direction:row;align-items:center;gap:5px;flex-shrink:0;line-height:0;">
+
+      <button id="model-display" onclick="toggleModelPicker()" title="Switch model" aria-expanded="false" style="
+        background: rgba(210, 130, 20, 0.18);
+        border: 1px solid rgba(255, 175, 55, 0.55);
+        border-radius: 20px;
+        position: relative;
+        overflow: hidden;
+        padding: 7px 16px 7px 14px;
+        font-size: 14px;
+        color: #fff0cf;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        white-space: nowrap;
+        max-width: 190px;
+        transition: border-color 0.15s, background 0.15s;
+      ">
+        <span id="model-display-name" hidden>Loading...</span>
+        <span style="position:relative; z-index:1;">Model</span>
+        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="position:relative; z-index:1; flex-shrink:0; opacity:0.45;"><polyline points="6 9 12 15 18 9"></polyline></svg>
+      </button>
 
               <!-- Stop -->
               <button id="stop-btn" onclick="stopGeneration()" title="Stop generation"
@@ -814,16 +820,7 @@
                 </svg>
               </button>
 
-              <!-- Token monitor toggle — opens the retro TOKEN MONITOR readout
-                   that shows prompt/context headroom for the last turn. -->
-              <button id="token-monitor-btn" onclick="toggleTokenMonitor()" title="Token monitor"
-                style="display:flex;align-items:center;justify-content:center;width:34px;height:34px;min-width:34px;border-radius:50%;border:1px solid #555;background:rgba(255,255,255,0.08);color:#ccc;padding:0;margin:0;cursor:pointer;flex-shrink:0;box-sizing:border-box;line-height:1;">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <rect x="2" y="3" width="20" height="14" rx="2"/>
-                  <line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/>
-                  <polyline points="6 8 9 11 6 14" /><line x1="12" y1="14" x2="16" y2="14"/>
-                </svg>
-              </button>
+
 
             </div>
           </div><!-- end #input-row -->
@@ -1176,7 +1173,7 @@
     </div>
   </div>
 </div>
-  <script src="/static/helcyon_bench_integration.js?v=10"></script>
+  <script src="/static/helcyon_bench_integration.js?v=9"></script>
   <!-- Sidebar Logic -->
 
 <script>
@@ -1232,17 +1229,106 @@ console.log('🔥🔥🔥 CACHE CLEARED - PAGE LOADED 🔥🔥🔥');
     return HwuiChatCore.createMessageId();
   }
 
-  async function updateBenchGenerationState() { return; }
-  async function registerBenchSubmission() { showHwuiProModal("Helcyon-Bench", "Live benchmark capture is available in HWUI Pro."); return; }
-  async function saveIntegratedBenchSession() { showHwuiProModal("Helcyon-Bench", "Saving benchmark sessions is available in HWUI Pro."); return; }
-  async function returnToActiveBench() { showHwuiProModal("Helcyon-Bench", "Returning live chat responses to Bench is available in HWUI Pro."); return; }
-  function hideActiveBenchPanel() { showHwuiProModal("Helcyon-Bench", "Live benchmark capture is available in HWUI Pro."); }
-  async function showActiveBenchPanel() { showHwuiProModal("Helcyon-Bench", "Live benchmark capture is available in HWUI Pro."); return; }
-  async function captureActiveBenchResponse() { showHwuiProModal("Helcyon-Bench", "Capturing live chat responses is available in HWUI Pro."); return; }
-  function consumePendingBenchPrompt() { return { ok: false }; }
-  function refreshBenchChatControl() { return Promise.resolve(null); }
-  function activeBenchChatAssociation() { return null; }
-  function settleBenchChatScroll() { return; }
+  function activeBenchSubmissionForSource(sourceUserMessageId) {}
+
+  async function registerBenchSubmission() { showHwuiProModal('Helcyon-Bench', 'Live benchmark capture is available in HWUI Pro.'); }
+
+  async function updateBenchGenerationState(sourceUserMessageId, status, assistantMessageId) {}
+
+  function activeBenchChatAssociation() {}
+
+  function consumePendingBenchPrompt({ notifyMismatch = true } = {}) {}
+
+  function scrollBenchAssociationIntoView(association = activeBenchChatAssociation()) {
+    if (!association || !benchAssociationMatchesCurrentChat(association)) return false;
+    const chat = document.getElementById('chat');
+    if (!chat) return false;
+    const chatIsScrollable = chat.scrollHeight > chat.clientHeight + 1;
+    const scrollRoot = chatIsScrollable
+      ? chat
+      : (document.scrollingElement || document.documentElement);
+    const sourceId = String(association.source_user_message_id || '');
+    const target = sourceId
+      ? [...chat.querySelectorAll('[data-message-id]')].find(
+          element => element.dataset.messageId === sourceId
+        )
+      : null;
+    if (target && chatIsScrollable) {
+      const targetBottom = target.offsetTop + target.offsetHeight + 24;
+      scrollRoot.scrollTop = Math.max(0, Math.min(
+        targetBottom - scrollRoot.clientHeight,
+        scrollRoot.scrollHeight - scrollRoot.clientHeight
+      ));
+    } else if (target) {
+      const inputTop = document.getElementById('input-area')?.getBoundingClientRect().top
+        || window.innerHeight;
+      const targetBottom = target.getBoundingClientRect().bottom;
+      scrollRoot.scrollTop = Math.max(0, Math.min(
+        scrollRoot.scrollTop + targetBottom - inputTop + 24,
+        scrollRoot.scrollHeight - scrollRoot.clientHeight
+      ));
+    } else {
+      scrollRoot.scrollTop = scrollRoot.scrollHeight;
+    }
+    return Boolean(target);
+  }
+
+  function settleBenchChatScroll(association = activeBenchChatAssociation()) {
+    if (!association || !benchAssociationMatchesCurrentChat(association)) return;
+    const chat = document.getElementById('chat');
+    if (!chat) return;
+    let frame = 0;
+    let lastHeight = -1;
+    let stableFrames = 0;
+    const settle = () => {
+      if (!benchAssociationMatchesCurrentChat(association)) return;
+      scrollBenchAssociationIntoView(association);
+      const height = chat.scrollHeight;
+      stableFrames = height === lastHeight ? stableFrames + 1 : 0;
+      lastHeight = height;
+      frame += 1;
+      if (stableFrames < 2 && frame < 60) requestAnimationFrame(settle);
+    };
+    requestAnimationFrame(settle);
+  }
+
+  function benchAssociationMatchesCurrentChat(association) {
+    if (!association || !currentChatFilename) return false;
+    if (association.chat_id && currentChatId) return association.chat_id === currentChatId;
+    const resolved = association.resolved_chat_filename || association.target_chat_filename || '';
+    return resolved === currentChatFilename;
+  }
+
+  function benchChatStateLabel(association, sameChat) {
+    const slot = association?.candidate_model_slot || '';
+    if (!sameChat) return `Benchmark belongs to ${association?.resolved_chat_filename || association?.target_chat_filename || 'another chat'}`;
+    const labels = {
+      loaded_into_chat: 'Benchmark prompt loaded',
+      submitted: `Submitted for Model ${slot}`,
+      generating: 'Generating benchmark response',
+      ready_to_capture: `Ready to capture for Model ${slot}`,
+      captured: `Captured for Model ${slot}`,
+      cancelled: 'Capture unavailable: generation cancelled',
+      error: 'Capture unavailable: generation failed'
+    };
+    return labels[association?.status] || labels[association?.generation_status] || 'Benchmark prompt loaded';
+  }
+
+  function renderBenchChatControl(association) {}
+
+  async function refreshBenchChatControl() {}
+
+  async function loadIntegratedBenchSession() {}
+
+  async function saveIntegratedBenchSession() { showHwuiProModal('Helcyon-Bench', 'Saving benchmark sessions is available in HWUI Pro.'); }
+
+  async function returnToActiveBench() { showHwuiProModal('Helcyon-Bench', 'Returning live chat responses to Bench is available in HWUI Pro.'); }
+
+  function hideActiveBenchPanel() {}
+
+  async function showActiveBenchPanel() {}
+
+  async function captureActiveBenchResponse() { showHwuiProModal('Helcyon-Bench', 'Capturing live chat responses is available in HWUI Pro.'); }
 
   function getChatInputDraftContext() {
     const dropdown = document.getElementById('character-select');
@@ -2318,56 +2404,54 @@ if (typeof marked === "undefined") {
   // ==================================================
   // MODEL DISPLAY
   // ==================================================
-  async function loadModelDisplay(expectedModel) {
-    const el = document.getElementById('model-display');
-    if (!el) return;
-    const btn = document.querySelector('button[title="Refresh model"]');
-    if (btn) btn.style.transform = 'rotate(360deg)', btn.style.transition = 'transform 0.4s ease';
-    try {
-      const expectedStem = expectedModel
-        ? expectedModel.replace(/\\/g, '/').split('/').pop().replace(/\.gguf$/i, '').toLowerCase()
-        : '';
-      let data;
-      for (let attempt = 0; attempt < (expectedStem ? 10 : 1); attempt++) {
-        const res = await fetch('/get_model', { cache: 'no-store' });
-        data = await res.json();
-        const reportedStem = String(data.model || '').replace(/\.gguf$/i, '').toLowerCase();
-        if (!expectedStem || reportedStem === expectedStem || attempt === 9) break;
-        await new Promise(resolve => setTimeout(resolve, 300));
-      }
-      const name = data.model || 'No model loaded';
-      const label = data.label || name;
-      const noModel = name === 'No model loaded';
+  async function loadModelDisplay(expectedModel) {}
 
-      const nameSpan = document.getElementById('model-display-name');
-      if (nameSpan) { nameSpan.textContent = noModel ? 'No model loaded' : label; nameSpan.style.color = noModel ? '#a05050' : '#ccc'; }
-
-      // Update picker status line with vision + vram info
-      const pickerStatus = document.getElementById('picker-model-status');
-      if (pickerStatus) {
-        const parts = [];
-        if (!noModel && data.vision_active) parts.push('🖼️ Vision ON');
-        else if (!noModel) parts.push('Text only');
-        if (data.vram_used !== null && data.vram_total !== null) parts.push('VRAM ' + data.vram_used + '/' + data.vram_total + ' GB');
-        pickerStatus.textContent = parts.join(' · ');
-      }
-      // Show actual filename so user can confirm which file is loaded
-      const actualEl = document.getElementById('picker-actual-model');
-      if (actualEl) {
-        actualEl.textContent = noModel ? '' : (data.model || '');
-        actualEl.style.display = noModel ? 'none' : 'block';
-      }
-    } catch(e) {
-      const nameSpanE = document.getElementById('model-display-name');
-      if (nameSpanE) { nameSpanE.textContent = '⚠️ Model unknown'; nameSpanE.style.color = '#a05050'; }
+  // Mirror existing local and cloud status displays without changing their state.
+  function updateActiveModelLabel() {
+    const label = document.getElementById('active-model-label');
+    const labelText = document.getElementById('active-model-label-text');
+    const cloud = ['openai', 'anthropic'].map(provider => ({
+      indicator: document.getElementById(provider + '-indicator'),
+      model: document.getElementById(provider + '-indicator-model')
+    })).find(item => item.indicator && item.indicator.style.display !== 'none');
+    const source = cloud ? cloud.model : document.getElementById('model-display-name');
+    if (label && labelText && source) {
+      labelText.textContent = source.textContent;
+      label.title = source.textContent;
     }
-    if (btn) setTimeout(() => { btn.style.transform = ''; btn.style.transition = ''; }, 500);
   }
+  const modelLabelObserver = new MutationObserver(updateActiveModelLabel);
+  ['model-display-name', 'openai-indicator', 'anthropic-indicator'].forEach(id => {
+    const element = document.getElementById(id);
+    if (element) modelLabelObserver.observe(element, { attributes: true, childList: true, characterData: true, subtree: true });
+  });
+  updateActiveModelLabel();
+
+  const collapsedModelFolders = new Set();
+function restoreCollapsedModelFolders() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('hwui.collapsedModelFolders') || '[]');
+    collapsedModelFolders.clear();
+    if (Array.isArray(saved)) saved.filter(folder => typeof folder === 'string').forEach(folder => collapsedModelFolders.add(folder));
+  } catch (e) { /* Keep the current page state if storage is unavailable. */ }
+}
+function saveCollapsedModelFolders() {
+  try { localStorage.setItem('hwui.collapsedModelFolders', JSON.stringify([...collapsedModelFolders])); }
+  catch (e) { /* Folder controls still work for this page. */ }
+}
 
   async function toggleModelPicker() {
     const picker = document.getElementById('model-picker');
     if (picker.style.display !== 'none') { closeModelPicker(); return; }
+    const trigger = document.getElementById('model-display');
+    const rect = trigger.getBoundingClientRect();
     picker.style.display = 'block';
+    trigger.setAttribute('aria-expanded', 'true');
+    const pickerWidth = picker.offsetWidth;
+    picker.style.left = Math.max(8, Math.min(rect.right - pickerWidth, window.innerWidth - pickerWidth - 8)) + 'px';
+    picker.style.right = 'auto';
+    picker.style.bottom = Math.max(8, window.innerHeight - rect.top + 8) + 'px';
+    restoreCollapsedModelFolders();
     // Load model list
     const list = document.getElementById('model-picker-list');
     list.innerHTML = '<div style="padding:12px 14px; color:#666; font-size:12px;">Loading models...</div>';
@@ -2389,13 +2473,33 @@ if (typeof marked === "undefined") {
       list.innerHTML = '';
       const groups = data.groups || [{ folder: null, models: data.models }];
       groups.forEach(group => {
-        // Section header for subfolders
+        const rows = document.createElement('div');
         if (group.folder) {
-          const header = document.createElement('div');
-          header.style.cssText = 'padding:8px 12px 3px 12px; font-size:10px; font-weight:600; letter-spacing:0.8px; text-transform:uppercase; color:#666; margin:0;';
-          header.textContent = group.folder;
+          const header = document.createElement('button');
+          header.type = 'button';
+          header.style.cssText = 'padding:8px 12px 3px 12px; font-size:10px; font-weight:600; letter-spacing:0.8px; text-transform:uppercase; color:#666; margin:0; background:transparent; border:0; cursor:pointer; display:flex; align-items:center; gap:6px; text-align:left;';
+          const arrow = document.createElement('span');
+          arrow.setAttribute('aria-hidden', 'true');
+          const title = document.createElement('span');
+          title.textContent = group.folder;
+          header.appendChild(arrow);
+          header.appendChild(title);
+          const update = () => {
+            const collapsed = collapsedModelFolders.has(group.folder);
+            rows.hidden = collapsed;
+            header.setAttribute('aria-expanded', String(!collapsed));
+            arrow.textContent = collapsed ? '▸' : '▾';
+          };
+          header.onclick = () => {
+            if (collapsedModelFolders.has(group.folder)) collapsedModelFolders.delete(group.folder);
+            else collapsedModelFolders.add(group.folder);
+            saveCollapsedModelFolders();
+            update();
+          };
+          update();
           list.appendChild(header);
         }
+        list.appendChild(rows);
 
         group.models.forEach(m => {
           const fullPath = group.folder ? group.folder + '/' + m : m;
@@ -2404,6 +2508,7 @@ if (typeof marked === "undefined") {
           const isActive = label === currentName || stem === currentName;
 
           const row = document.createElement('div');
+          row.className = 'model-picker-row';
           row.title = stem;
           row.dataset.modelPath = fullPath;
           row.dataset.activeModel = isActive ? 'true' : 'false';
@@ -2436,10 +2541,10 @@ if (typeof marked === "undefined") {
             if (isActive) return;
             loadModel(fullPath, { forceReload: true, reason: 'model_picker' });
           };
-          row.appendChild(tick);
           row.appendChild(labelSpan);
           row.appendChild(editBtn);
-          list.appendChild(row);
+          row.appendChild(tick);
+          rows.appendChild(row);
         });
       });
     } catch(e) {
@@ -2452,7 +2557,7 @@ if (typeof marked === "undefined") {
   function outsideModelPickerClick(e) {
     const picker = document.getElementById('model-picker');
     const display = document.getElementById('model-display');
-    if (picker && !picker.contains(e.target) && e.target !== display) {
+    if (picker && !picker.contains(e.target) && !display.contains(e.target)) {
       closeModelPicker();
     }
   }
@@ -2460,6 +2565,8 @@ if (typeof marked === "undefined") {
   function closeModelPicker() {
     const picker = document.getElementById('model-picker');
     if (picker) picker.style.display = 'none';
+    const trigger = document.getElementById('model-display');
+    if (trigger) trigger.setAttribute('aria-expanded', 'false');
     document.removeEventListener('click', outsideModelPickerClick);
   }
 
@@ -2638,9 +2745,8 @@ if (typeof marked === "undefined") {
       } else {
         finishProgress(false);
         status.style.color = '#e88';
-        status.textContent = `❌ ${data.error}`;
-        const nameSpanF = document.getElementById('model-display-name');
-        if (nameSpanF) { nameSpanF.textContent = 'Load failed'; nameSpanF.style.color = '#a05050'; }
+        status.textContent = 'Model loading failed.';
+        if (window._modelLoadProgressRun === progressRun) await loadModelDisplay();
         list.style.opacity = '1';
         list.style.pointerEvents = 'all';
         return false;
@@ -2649,7 +2755,8 @@ if (typeof marked === "undefined") {
       clearInterval(loadingTimer);
       finishProgress(false);
       status.style.color = '#e88';
-      status.textContent = `❌ Request failed: ${e}`;
+      status.textContent = 'Model loading failed.';
+      if (window._modelLoadProgressRun === progressRun) await loadModelDisplay();
       list.style.opacity = '1';
       list.style.pointerEvents = 'all';
       return false;
@@ -2740,24 +2847,7 @@ if (typeof marked === "undefined") {
     if (filename) loadModel(filename, { forceReload: true, reason: 'manual_reload_button' });
   }
 
-  async function unloadModel() {
-    const status = document.getElementById('model-picker-status');
-    const display = document.getElementById('model-display');
-    status.style.display = 'block';
-    status.style.color = '#8ab4d4';
-    status.textContent = '⏳ Unloading...';
-    try {
-      await fetch('/unload_model', { method: 'POST' });
-      const nameSpanU = document.getElementById('model-display-name');
-      if (nameSpanU) { nameSpanU.textContent = 'No model loaded'; nameSpanU.style.color = '#a05050'; }
-      const actualElU = document.getElementById('picker-actual-model');
-      if (actualElU) { actualElU.textContent = ''; actualElU.style.display = 'none'; }
-      status.textContent = '✅ Unloaded';
-      setTimeout(() => closeModelPicker(), 1000);
-    } catch(e) {
-      status.textContent = `❌ Failed: ${e}`;
-    }
-  }
+  async function unloadModel() {}
 
   // ==================================================
   // QUICK SWAP — one-click preset switch + model reload
@@ -5090,139 +5180,7 @@ function clearRandomCheckinTimer() {
     else randomCheckinActivityTimer = setTimeout(() => { void send(); }, 500);
   }
 
-async function _openChatInternal(filename, loadGeneration) {
-  if (window._preferredModelLoading) return;
-  // 🔒 BLOCK if we're creating a new chat AND this isn't the new chat file
-  if (isCreatingNewChat && filename !== currentChatFilename) {
-    console.log('⛔ Blocked openChat - new chat creation in progress');
-    return false;
-  }
-  
-  try {
-    console.log('📂 Opening chat:', filename);
-    
-    var characterName = extractCharacterFromFilename(filename);
-    
-    if (!characterName) {
-      console.warn('⚠️ No character name detected in filename:', filename);
-      hwuiToast('Invalid chat filename format. Expected: "Character - Title.txt"', 'error');
-      return false;
-    }
-    
-    console.log('🔄 Switching to character:', characterName);
-    
-    var switchSuccess = await switchToCharacter(characterName);
-    
-    if (!switchSuccess) {
-      console.error('❌ Cannot open chat - character does not exist');
-      return false;
-    }
-    
-    var res = await fetch('/chats/open/' + filename);
-    var data = await res.json();
-    
-    if (data.error) {
-      hwuiToast("Chat not found.", 'info');
-      return false;
-    }
-    
-    currentChatFilename = filename;
-    randomCheckinRestoredChat = { chatKey: filename, at: Date.now() };
-    currentChatId = data.chat_id || null;
-    refreshBenchChatControl();
-    saveCurrentChatState();
-    
-    // ✅ Save to localStorage so chat persists across page navigation
-    localStorage.setItem('currentChatFilename', filename);
-    localStorage.setItem('lastCharacter', characterName);
-    
-    // ✅ FIX: Load conversation history into memory for context
-    // ✅ FIX 2: Normalise legacy "User" speaker label to actual active user name
-    var _activeUserFix = localStorage.getItem('activeUserName') || activeUserName || 'User';
-    const loadedMessages = await Promise.all(data.messages.map(async function(msg) {
-      // Shared with mobile.html: every per-message field that save writes back.
-      var mapped = HwuiChatCore.mapLoadedMessage(msg, { activeUserName: _activeUserFix });
-      if (Array.isArray(msg.previewUrls) && msg.previewUrls.length > 0) {
-        mapped.previewUrls = (await Promise.all(msg.previewUrls.map(async function(url) {
-          if (typeof url !== 'string' || url.startsWith('data:')) return url;
-          try {
-            const imageResponse = await fetch(url);
-            if (!imageResponse.ok) return null;
-            return await readImageFileAsDataUrl(await imageResponse.blob());
-          } catch (error) {
-            console.warn('Could not restore persisted chat image:', error);
-            return null;
-          }
-        }))).filter(Boolean);
-        if (mapped.role === 'user' && typeof mapped.content === 'string' && mapped.content.includes('[image]')) {
-          const imageText = mapped.content.replace('[image]', '').trim();
-          mapped.content = [];
-          if (imageText) mapped.content.push({ type: 'text', text: imageText });
-          mapped.previewUrls.forEach(url => {
-            mapped.content.push({ type: 'image_url', image_url: { url } });
-          });
-        }
-      }
-      return mapped;
-    }));
-
-    if (loadGeneration !== chatLoadGeneration) {
-      console.warn('⚠️ Ignoring stale chat load:', filename);
-      return false;
-    }
-
-    // Swap only after the complete disk result has been reconstructed. This
-    // keeps sendPrompt() from ever seeing a cleared or partially loaded chat.
-    window.loadedChat = loadedMessages;
-
-    // Fresh from disk — this tab is clean and disk holds exactly this many
-    // messages. (Stale-write guard, June 10 2026.)
-    window._chatDirty = false;
-    window._chatBaseCount = window.loadedChat.length;
-
-    // Render from normalised loadedChat so avatar lookup gets the real name, not "User"
-    renderChatMessages(window.loadedChat);
-    // Author's Note is stored server-side per chat so mobile gets the same one.
-    // Move this browser's legacy localStorage copy (if any) up once; until that
-    // succeeds the legacy note is still sent as the /chat override.
-    void HwuiChatCore.migrateLegacyAuthorNote((...args) => fetch(...args), localStorage, filename, data.author_note || '');
-    void refreshRandomCheckinScheduler();
-    settleBenchChatScroll(activeBenchChatAssociation());
-
-    console.log('💾 Loaded ' + window.loadedChat.length + ' messages into context');
-    
-    document.querySelectorAll(".chat-item").forEach(function(i) {
-      i.classList.remove("active");
-    });
-    
-    var chatItems = Array.from(document.querySelectorAll(".chat-item"));
-    var activeItem = chatItems.find(function(i) {
-      return i.dataset.filename === filename;
-    });
-    
-    if (activeItem) {
-      activeItem.classList.add("active");
-    }
-    
-    console.log('✅ Chat opened successfully:', filename);
-    
-    hideOpeningQuestions();
-
-    // ✅ FIXED: Only display opening line if chat is actually empty
-    if (data.messages.length === 0) {
-      displayOpeningLineInChat();
-      displayRpOpenerInChat();
-    }
-    if (data.messages.every(message => message.is_opening_line)) {
-      displayOpeningQuestions();
-    }
-    
-  } catch (err) {
-    console.error("❌ Error opening chat:", err);
-    hwuiToast('Failed to open chat: ' + err.message, 'error');
-    return false;
-  }
-}
+async function _openChatInternal(filename, loadGeneration) {}
   // ==================================================
   // CHAT RENDERER (with debug logging)
   // ==================================================
@@ -5327,6 +5285,7 @@ async function _openChatInternal(filename, loadGeneration) {
           
           var userSpan = document.createElement("span");
           userSpan.className = "user-text";
+          HwuiChatCore.renderAssistantSelection(div, msg.assistant_selection);
           
           // Handle multimodal content: live array, in-session hasImage flag, or [image] tag from disk
           var displayContent = content;
@@ -5643,275 +5602,7 @@ async function _openChatInternal(filename, loadGeneration) {
     // ==================================================
   // SEND PROMPT (with auto-create chat)
   // ==================================================
-async function sendPrompt() {
-    console.log('🔴 sendPrompt() called', new Date().getTime());
-    console.trace();
-    // Guard against double-fire (e.g. Enter key + button click race)
-    if (window._sendPromptInFlight) {
-      console.warn('⛔ sendPrompt() double-fire blocked');
-      return;
-    }
-    window._sendPromptInFlight = true;
-    try {
-
-    if (characterLoadPromise) {
-      console.warn('⏳ Character switch still in progress; waiting before submit');
-      hwuiToast('Finishing the character switch before sending…', 'info');
-    }
-    while (characterLoadPromise) {
-      const pendingSwitch = characterLoadPromise;
-      let switched;
-      try { switched = await pendingSwitch; } catch (err) {
-        console.error('❌ Character switch failed; cancelling submit:', err);
-        return;
-      }
-      if (characterLoadPromise && characterLoadPromise !== pendingSwitch) continue;  // a newer switch
-      if (switched === false) return;
-      break;
-    }
-
-    if (chatLoadPromise) {
-      console.warn('⏳ Chat history is still loading; waiting before submit');
-      let chatLoadSucceeded = true;
-      try { chatLoadSucceeded = (await chatLoadPromise) !== false; } catch (err) {
-        console.error('❌ Chat history load failed; cancelling submit:', err);
-        return;
-      }
-      if (!chatLoadSucceeded) {
-        console.error('❌ Chat history did not load; cancelling submit');
-        return;
-      }
-      if (chatLoadPromise) {
-        console.warn('⚠️ Chat history changed during submit preparation; cancelling submit');
-        return;
-      }
-    }
-
-    const hasRealAssistantHistory = (window.loadedChat || []).some(message =>
-      message && message.role === 'assistant' && !message.is_opening_line
-    );
-    if (currentChatFilename && window._chatBaseCount > 0 && !hasRealAssistantHistory) {
-      console.warn(
-        '⚠️ Existing chat has no real assistant history before submit:',
-        currentChatFilename,
-        'messages=', (window.loadedChat || []).length,
-        'base_count=', window._chatBaseCount
-      );
-    }
-
-    const box = document.getElementById('user-input');
-    const input = box.value.trim();
-
-    if (saveDocumentIntentGate(input)) {
-      await saveAsDocumentFromChat(input, box);
-      return;
-    }
-
-    if (!currentChatFilename) {
-      
-      var dropdown = document.getElementById('character-select');
-      var currentChar = dropdown.value;
-      
-      if (!currentCharacter || currentCharacterKey !== currentChar) {
-        console.log('⚠️ Character mismatch, reloading:', currentChar);
-        await loadCharacter(currentChar, true);
-      }
-      
-      console.log('🆕 Creating chat for character:', currentChar);
-      
-      try {
-        var res = await fetch('/chats/new', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ character: currentChar })
-        });
-        var data = await res.json();
-        
-        if (data.error) {
-          hwuiToast('Failed to create chat.', 'error');
-          return;
-        }
-        
-        currentChatFilename = data.filename;
-        currentChatId = data.chat_id || null;
-        console.log('✅ Auto-created chat:', currentChatFilename);
-        
-        saveCurrentChatState();
-        
-        localStorage.setItem('currentChatFilename', currentChatFilename);
-        localStorage.setItem('lastCharacter', currentChar);
-        
-        await loadChats({ preserveScroll: false });
-        
-        var chatItems = document.querySelectorAll('.chat-item');
-        chatItems.forEach(function(item) {
-          if (item.dataset.filename === currentChatFilename) {
-            item.classList.add('active');
-          } else {
-            item.classList.remove('active');
-          }
-        });
-                
-      } catch (err) {
-        console.error('Error auto-creating chat:', err);
-        hwuiToast('Failed to create chat.', 'error');
-        return;
-      }
-    }
-
-    if (memoryIntentGate(input)) {
-      await saveMemoryFromChat(input, box);
-      return;
-    }
-
-    const chat = document.getElementById('chat');
-    const hasImages = window.attachedImages && window.attachedImages.length > 0;
-    const hasDocs = window.attachedDocuments && window.attachedDocuments.length > 0;
-    const isGeneratedVisionDisplayTurn = isGeneratedImageVisionTurn({
-      role: 'user',
-      hasImage: hasImages,
-      content: input
-    });
-
-    if (!input && !hasImages && !hasDocs) return;
-    noteRandomCheckinActivity(true);
-    hideOpeningQuestions();
-
-    // Document text the model will read — folded into this turn's content,
-    // wrapped in [ATTACHED DOCUMENT: …] markers. One-shot: it lives in this
-    // message only, then rides along as ordinary history (no sticky).
-    const _docPrefix = hasDocs ? wrapAttachedDocuments(window.attachedDocuments) : '';
-    const modelText = _docPrefix ? (_docPrefix + (input ? '\n\n' + input : '')) : input;
-
-    lastPrompt = input;
-    localStorage.setItem('lastPrompt', input);
-    const sourceUserMessageId = createHwuiMessageId();
-    const userMessageTimestamp = new Date().toISOString();
-    const userName = localStorage.getItem('activeUserName') || activeUserName;
-    
-    // Create wrapper container for avatar + message
-    const userWrapper = document.createElement("div");
-    userWrapper.className = "message-wrapper user-wrapper";
-    
-    // Create USER avatar
-    const userAvatar = document.createElement("img");
-    userAvatar.className = "avatar";
-    const userImageFile = (userImageCache[userName]) || localStorage.getItem('activeUserImage') || "default.png";
-    userAvatar.src = "/static/images/" + userImageFile;
-    userAvatar.alt = userName;
-    userAvatar.onerror = function() { 
-      this.src = '/static/images/default.png';
-    };
-        
-    // Build user message bubble
-    const userDiv = document.createElement("div");
-    userDiv.className = "message user-msg";
-    
-    const userSpan = document.createElement("span");
-    userSpan.className = "user-text";
-    const formattedUser = input.replace(/\n/g, "<br>").replace(/\*(.*?)\*/gs, "<em>$1</em>");
-    userSpan.innerHTML = formattedUser;
-    
-    const userCopyBtn = document.createElement("button");
-    userCopyBtn.className = "copy-btn";
-    userCopyBtn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>';
-    userCopyBtn.onclick = function() { copyMessage(this); };
-
-    const userActionBar = document.createElement("div");
-    userActionBar.className = "msg-action-bar";
-    userActionBar.appendChild(userCopyBtn);
-    
-    userDiv.appendChild(userSpan);
-    userDiv.appendChild(makeTimestampEl(userMessageTimestamp));
-
-    const userMessageStack = document.createElement("div");
-    userMessageStack.className = "message-stack";
-    userMessageStack.appendChild(userDiv);
-    userMessageStack.appendChild(userActionBar);
-
-    // Assemble wrapper: avatar + message bubble/action row
-    userWrapper.appendChild(userAvatar);
-    userWrapper.appendChild(userMessageStack);
-
-    // Document cards render in the chat ABOVE the user message
-    if (hasDocs) {
-      chat.appendChild(makeDocumentCardRow(window.attachedDocuments));
-    }
-
-    userWrapper.dataset.messageId = sourceUserMessageId;
-    if (!isGeneratedVisionDisplayTurn) {
-      chat.appendChild(userWrapper);
-      void userWrapper.offsetHeight;
-      void userDiv.offsetHeight;
-    }
-    chat.scrollTop = chat.scrollHeight;
-    
-    // Update window.loadedChat
-    if (!window.loadedChat) {
-      window.loadedChat = [];
-    }
-
-    // Build user message — multimodal if images attached, plain text otherwise.
-    // modelText carries any attached-document text (markered) plus the typed input.
-    if (hasImages) {
-      const contentParts = [];
-      if (modelText) contentParts.push({ type: "text", text: modelText });
-      window.attachedImages.forEach(img => {
-        contentParts.push({
-          type: "image_url",
-          image_url: { url: `data:${img.mimeType};base64,${img.base64}` }
-        });
-      });
-      const _previewUrls = window.attachedImages.map(img => img.previewUrl);
-      window.loadedChat.push({ role: "user", content: contentParts, speaker: activeUserName, timestamp: userMessageTimestamp, message_id: sourceUserMessageId, hasImage: true, previewUrls: _previewUrls });
-      
-      // Show thumbnails in the user message bubble
-      window.attachedImages.forEach(img => {
-        userDiv.appendChild(makeChatImageThumbnail(img.previewUrl));
-      });
-
-      // Clear attached images after sending
-      window.attachedImages = [];
-      renderImagePreviews();
-    } else {
-      window.loadedChat.push({ role: "user", content: modelText, speaker: activeUserName, timestamp: userMessageTimestamp, message_id: sourceUserMessageId });
-    }
-    window._chatDirty = true;  // stale-write guard: user turn added locally
-    const sourceUserPosition = window.loadedChat.filter(message => !message.hidden).length - 1;
-
-    // Clear attached documents after sending — one-shot, now in this turn's content
-    if (hasDocs) {
-      window.attachedDocuments = [];
-      renderDocumentPreviews();
-    }
-
-    // ⚠️ Persist the user turn IMMEDIATELY on send — BEFORE generation starts —
-    // so it survives navigation even if the response never completes. Covers both
-    // the image-path push (~L3254) and the text-path push (~L3268) in one call,
-    // since both branches have run by here. The completion-time autoSaveCurrentChat()
-    // still runs as the normal-path save once the assistant reply lands.
-    // DO NOT remove: save-on-completion-only was the root cause of in-flight turns
-    // vanishing on navigation. See changes.md (June 6 2026).
-    const initialSave = await autoSaveCurrentChat();
-    if (initialSave?.chat_id) currentChatId = initialSave.chat_id;
-
-    let contextMessages = window.loadedChat;
-    
-    box.value = '';
-    box.style.height = 'auto';
-    clearChatInputDraft();
-    try {
-      await fetchAndDisplayResponse(input, chat, false, modelText, sourceUserMessageId, {
-        genuineUserSend: true
-      });
-    } catch (err) {
-      console.error("⚠️ sendPrompt error:", err);
-      chat.innerHTML += '<div class="message error-msg">⚠️ Error sending message.</div>';
-    }
-    } finally {
-      window._sendPromptInFlight = false;
-    }
-  }
+async function sendPrompt() {}
 // ==================================================
 // MEMORY-SAVE INTENT GATE
 // ==================================================
@@ -6221,6 +5912,7 @@ async function sendPrompt() {
     let generationStartedAt = null;
     let responseReader = null;
     let replyReadiness = null;
+    let streamScroll = null;
     let postStreamActionSetup = null;
     let releasePostStreamActionSetup = null;
     const automaticCheckin = Boolean(options.automaticCheckin);
@@ -6451,6 +6143,7 @@ async function sendPrompt() {
         if (window._generationCancelled) return;
 
         const modelWrapper = document.createElement("div");
+        modelWrapper.dataset.messageId = assistantMessageId;
         modelWrapper.className = "message-wrapper model-wrapper";
         
         const modelAvatar = document.createElement("img");
@@ -6605,6 +6298,13 @@ async function sendPrompt() {
       modelWrapper.style.display = 'none'; // reveal only after ruling out an internal action prefix
       chat.appendChild(modelWrapper);
       chat.scrollTop = chat.scrollHeight;
+      // On desktop #chat grows with the page; it is often not the scrolling
+      // element. Follow the latest streamed text on whichever element owns
+      // vertical scrolling, leaving the fixed composer in view — but only
+      // while the user stays at the bottom (scrolling up releases it).
+      streamScroll = HwuiChatCore.createStreamScrollFollower(() =>
+        chat.scrollHeight > chat.clientHeight + 1
+          ? chat : (document.scrollingElement || document.documentElement));
 
       const streamEl = spanText;
 
@@ -6684,12 +6384,7 @@ async function sendPrompt() {
         // keep the empty assistant bubble collapsed until the first visible
         // answer slice has actually been rendered.
         if (slice.trim()) revealStreamingMessage();
-        // On desktop #chat grows with the page; it is often not the scrolling
-        // element. Follow the latest streamed text on whichever element owns
-        // vertical scrolling, leaving the fixed composer in view.
-        const scrollRoot = chat.scrollHeight > chat.clientHeight + 1
-          ? chat : (document.scrollingElement || document.documentElement);
-        scrollRoot.scrollTop = scrollRoot.scrollHeight;
+        streamScroll.follow();
       }
 
       // Hidden pages (minimized/covered window) get NO animation frames, so the
@@ -6702,9 +6397,29 @@ async function sendPrompt() {
       let finishDrip = () => {};
       const dripDone = new Promise((resolve) => {
         const MIN_CPS = 45, MAX_CPS = 600, DRAIN_SEC = 0.35;
+        const FRAME_STALL_MS = 200;
         let lastTs = performance.now();
         let carry  = 0;           // fractional-char accumulator across frames
         let finished = false;
+        // Frames can stop while the page still reports visible (a busy GPU, an
+        // occluded window). With no frames nothing was revealed until the
+        // end-of-stream timer flushed the whole reply at once.
+        let stallTimer = null;
+        const stopStallTimer = () => {
+          if (stallTimer !== null) clearInterval(stallTimer);
+          stallTimer = null;
+        };
+        // A failed partial render must not end the reveal for the whole reply;
+        // show the source text and let the next pass (or the final render) retry.
+        const renderLive = () => {
+          try {
+            renderRevealed(false);
+          } catch (renderErr) {
+            console.warn('⚠️ Live reply render failed; showing plain text:', renderErr);
+            HwuiChatCore.renderStreamingAssistantText(streamEl, cleanedFull.slice(0, revealedCount));
+            if (revealedCount) revealStreamingMessage();
+          }
+        };
         const onDripVisibility = () => {
           if (finished) return;
           if (document.hidden) {
@@ -6716,7 +6431,7 @@ async function sendPrompt() {
           // (Never after Stop — cancellation freezes at what the user saw.)
           if (!window._generationCancelled && revealedCount < cleanedFull.length) {
             revealedCount = cleanedFull.length;
-            renderRevealed(false);
+            renderLive();
           }
         };
         document.addEventListener('visibilitychange', onDripVisibility);
@@ -6725,14 +6440,14 @@ async function sendPrompt() {
         finishDrip = () => {
           if (finished) return;
           finished = true;
+          stopStallTimer();
           document.removeEventListener('visibilitychange', onDripVisibility);
           revealedCount = cleanedFull.length;
           renderRevealed(true);
           resolve();
         };
-        function tick(ts) {
-          if (finished) return;
-          const dt = Math.min((ts - lastTs) / 1000, 0.1);  // clamp dt after a tab stall
+        function step(ts) {
+          const dt = Math.max(0, Math.min((ts - lastTs) / 1000, 0.1));  // clamp dt after a tab stall
           lastTs = ts;
 
           if (window._generationCancelled && !streamDone) {
@@ -6755,15 +6470,24 @@ async function sendPrompt() {
               if (advance > 0) {
                 carry -= advance;
                 revealedCount = Math.min(revealedCount + advance, cleanedFull.length);
-                renderRevealed(false);
+                renderLive();
               }
             }
-            requestAnimationFrame(tick);
             return;
           }
 
           finishDrip();
         }
+        function tick(ts) {
+          if (finished) return;
+          step(ts);
+          if (!finished) requestAnimationFrame(tick);
+        }
+        stallTimer = setInterval(() => {
+          if (finished) return stopStallTimer();
+          const now = performance.now();
+          if (!document.hidden && now - lastTs >= FRAME_STALL_MS) step(now);
+        }, FRAME_STALL_MS / 2);
         requestAnimationFrame(tick);
       });
 
@@ -7008,6 +6732,7 @@ async function sendPrompt() {
       const finalText = cleanedMessage;
       const completedThinking = splitThinking(rawAll).thinking;
       const assistantMessageId = createHwuiMessageId();
+      modelWrapper.dataset.messageId = assistantMessageId;
       const generationCompletedAt = new Date().toISOString();
       const assistantStatus = window._generationCancelled
         ? 'cancelled'
@@ -7150,6 +6875,7 @@ async function sendPrompt() {
       }
     } finally {
       replyReadiness?.stop();
+      streamScroll?.dispose();
       const readinessEl = document.getElementById('reply-readiness');
       if (readinessEl) readinessEl.hidden = true;
       // Hide stop button when done
@@ -7209,7 +6935,7 @@ async function sendPrompt() {
       const res = await fetch('/chats/auto-name', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filename: filenameBeingNamed, first_message: firstUserMessage })
+        body: JSON.stringify({ filename: filenameBeingNamed, first_message: firstUserMessage, messages: loadedChatBeingNamed })
       });
       const data = await res.json();
       if (data.success && data.new_filename && !data.skipped) {
@@ -7394,6 +7120,10 @@ async function sendPrompt() {
     const replyReadiness = readinessEl ? HwuiChatCore.startReadinessStatus(text => { readinessEl.textContent = text; }, 'Preparing continuation') : null;
     const stopBtn = document.getElementById('stop-btn');
     if (stopBtn) stopBtn.style.display = 'inline-block';
+    // Follow the continued text only while the user stays at the bottom.
+    const streamScroll = HwuiChatCore.createStreamScrollFollower(() =>
+      chat.scrollHeight > chat.clientHeight + 1
+        ? chat : (document.scrollingElement || document.documentElement));
 
     try {
       // Same body builder as mobile.html; sampling is sourced server-side and
@@ -7487,7 +7217,7 @@ async function sendPrompt() {
 
         if (cleaned.length > (retainedHead + continuePrefix).length) replyReadiness?.setPhase('Generating reply');
         HwuiChatCore.renderStreamingAssistantText(streamEl, cleaned);
-        chat.scrollTop = chat.scrollHeight;
+        streamScroll.follow();
       }
       // Preserve any final multibyte character held by the stateful decoder.
       const decoderTail = decoder.decode();
@@ -7512,6 +7242,8 @@ async function sendPrompt() {
       addCodeCopyButtons(streamEl.parentNode || streamEl);
       const continuedAt = new Date().toISOString();
       const continuedAssistantId = createHwuiMessageId();
+      const continuedWrapper = streamEl.closest('.message-wrapper');
+      if (continuedWrapper) continuedWrapper.dataset.messageId = continuedAssistantId;
       window.loadedChat.push({
         role: 'assistant',
         content: finalText,
@@ -7542,6 +7274,7 @@ async function sendPrompt() {
         window.loadedChat.splice(Math.min(continueRequest.lastAssistantIdx, window.loadedChat.length), 0, removedReply);
       }
       replyReadiness?.stop();
+      streamScroll.dispose();
       if (readinessEl) readinessEl.hidden = true;
       window.isSending = false;
       if (stopBtn) stopBtn.style.display = 'none';
@@ -8069,7 +7802,10 @@ async function stopGeneration() {
   // ==================================================
   // END SESSION — generate + store character memory summary
   // ==================================================
-  async function endSession() {
+  let endSessionInFlight = false;
+
+  async function endSession(triggerEvent) {
+    if (endSessionInFlight) return;
     if (!currentCharacter || !currentCharacter.name) {
       hwuiToast('No character loaded.', 'info');
       return;
@@ -8078,23 +7814,35 @@ async function stopGeneration() {
       hwuiToast('No conversation to summarise.', 'info');
       return;
     }
-    if (!await hwuiConfirm(`End session with ${currentCharacter.name}?\n\nThis will generate a memory summary so she remembers this conversation next time.`)) {
-      return;
-    }
-
+    endSessionInFlight = true;
+    const characterName = currentCharacter.name;
+    // Fixed now: the confirmation stays open while a notification can change chat.
+    const summaryRequest = {
+      character: currentCharacterKey || currentCharacter.name,
+      messages: window.loadedChat,
+      user_name: activeUserName || localStorage.getItem('activeUserName') || 'User',
+      chat_filename: currentChatFilename || null,
+      initiator: HwuiChatCore.sessionMemoryInitiator('desktop-end-session', triggerEvent),
+    };
     const btn = document.querySelector('.end-session-btn');
     const originalText = btn ? btn.textContent : '';
-    if (btn) { btn.textContent = '⏳ Summarising...'; btn.disabled = true; }
+    let loading = null;
+    const request = new AbortController();
+    const interrupt = () => request.abort();
 
     try {
+      if (!await hwuiConfirm(`End session with ${characterName}?\n\nThis will generate a memory summary so she remembers this conversation next time.`)) {
+        return;
+      }
+      if (btn) { btn.textContent = '⏳ Summarising...'; btn.disabled = true; }
+      loading = hwuiLoadingToast('Writing session memory...');
+      window.addEventListener('pagehide', interrupt);
+
       const res = await fetch('/generate_session_summary', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          character: currentCharacterKey || currentCharacter.name,
-          messages: window.loadedChat,
-          user_name: activeUserName || localStorage.getItem('activeUserName') || 'User'
-        })
+        body: JSON.stringify(summaryRequest),
+        signal: request.signal
       });
 
       const raw = await res.text();
@@ -8108,17 +7856,24 @@ async function stopGeneration() {
         };
       }
 
+      loading.dismiss();
       if (res.ok && result.status === 'ok') {
-        showToast(`🧠 Session memory saved for ${currentCharacter.name}`);
+        showToast(`🧠 Session memory saved for ${characterName}`);
         console.log('✅ Session summary:', result.summary);
       } else {
         hwuiToast('Failed to generate summary: ' + (result.error || 'Unknown error'), 'error');
       }
     } catch (err) {
-      console.error('❌ endSession error:', err);
-      hwuiToast('Failed to contact server: ' + err.message, 'error');
+      if (loading) loading.dismiss();
+      if (err.name !== 'AbortError') {
+        console.error('❌ endSession error:', err);
+        hwuiToast('Failed to contact server: ' + err.message, 'error');
+      }
     } finally {
+      window.removeEventListener('pagehide', interrupt);
+      if (loading) loading.dismiss();
       if (btn) { btn.textContent = originalText; btn.disabled = false; }
+      endSessionInFlight = false;
     }
   }
 
@@ -8965,10 +8720,11 @@ async function loadCharacterMemory() {
 
       div.innerHTML = `
         <div id="memory-view-${i}">
-          <button onclick="deleteMemory(${i})">✕</button>
-          <button onclick="startEditMemory(${i})" style="right:28px;">✏️</button>
-          <button onclick="moveMemory(${i})" style="right:56px;"
-                  title="${tab === 'global' ? 'Move to this character\'s memory' : 'Move to global memory (shared with characters that use global memory)'}">${tab === 'global' ? '👤' : '🌐'}</button>
+          <div class="memory-actions">
+            <button onclick="moveMemory(${i})" title="${tab === 'global' ? 'Move to this character\'s memory' : 'Move to global memory (shared with characters that use global memory)'}" aria-label="${tab === 'global' ? 'Move to character memory' : 'Move to global memory'}">${tab === 'global' ? '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>' : '🌐'}</button>
+            <button onclick="startEditMemory(${i})" title="Edit memory" aria-label="Edit memory">✏️</button>
+            <button onclick="deleteMemory(${i})" title="Delete memory" aria-label="Delete memory">✕</button>
+          </div>
           ${formatted}
         </div>
         <div id="memory-edit-${i}" style="display:none;">
@@ -9741,94 +9497,7 @@ function showAutoMemoryToast(character, title, undoToken) {
   // ==================================================
   // CREATE NEW CHAT (Global function for onclick)
   // ==================================================
-  async function createNewChat(options = {}) {
-    const shouldStartRename = options.startRename !== false;
-    const previousChatFilename = currentChatFilename;
-    const pendingBenchPromptText = document.getElementById('user-input')?.value || '';
-    console.log('🔴 BEFORE ANYTHING - currentChatFilename:', currentChatFilename);
-    console.log('🔴 BEFORE ANYTHING - window.loadedChat length:', window.loadedChat?.length || 0);
-  
-    console.log('🔵 NEW CHAT BUTTON CLICKED');
-    
-    // 🔒 LOCK: Prevent concurrent new chat operations
-    if (isCreatingNewChat) {
-      console.log('⛔ Already creating a chat, blocked duplicate');
-      return;
-    }
-
-    stopTTSForConversationChange();
-    
-    isCreatingNewChat = true; // Lock it
-    
-    try {
-      var dropdown = document.getElementById('character-select');
-      var currentChar = dropdown.value;
-      
-      console.log('🔵 Calling /chats/new for:', currentChar);
-      
-      var res = await fetch('/chats/new', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ character: currentChar })
-      });
-      
-      var data = await res.json();
-      console.log('🔵 Response:', data);
-      
-      if (data.error) {
-        hwuiToast('Failed to create new chat.', 'error');
-        return;
-      }
-
-      
-      // ✅ Clear memory and DOM FIRST
-      window.loadedChat = [];
-      document.getElementById('chat').innerHTML = '';
-      
-      // ✅ Set the new filename
-      currentChatFilename = data.filename;
-      currentChatId = data.chat_id || null;
-      localStorage.setItem('currentChatFilename', currentChatFilename);
-      localStorage.setItem('lastCharacter', currentChar);
-      
-      console.log('🔵 Set currentChatFilename to:', currentChatFilename);
-      
-      // ✅ Reload chat list
-      await new Promise(r => setTimeout(r, 200));
-      await loadChats({ preserveScroll: false });
-      
-      // ✅ Open the new chat (displayOpeningLineInChat will save to the CORRECT file)
-      await openChat(data.filename);
-      
-      console.log('🔵 window.loadedChat after openChat:', window.loadedChat.length, 'messages');
-      
-      // ✅ Mark the new chat as active in sidebar
-      var chatItems = document.querySelectorAll('.chat-item');
-      var newChatItem = Array.from(chatItems).find(function(item) {
-        return item.dataset.filename === data.filename;
-      });
-      
-      if (newChatItem) {
-        newChatItem.classList.add('active');
-        
-        var titleElement = newChatItem.querySelector('.chat-title');
-        if (titleElement && shouldStartRename) {
-          setTimeout(function() {
-            startRename(titleElement, data.filename, titleElement.textContent);
-          }, 0);
-        }
-      }
-      
-      console.log('✅ New chat created successfully');
-      return data.filename;
-      
-    } catch (err) {
-      console.error('❌ Error creating new chat:', err);
-      hwuiToast('Failed to create new chat.', 'error');
-    } finally {
-      isCreatingNewChat = false; // 🔓 ALWAYS unlock
-    }
-  }
+  async function createNewChat(options = {}) {}
   
 // ==================================================
 // RP OPENER DISPLAY
@@ -11116,6 +10785,9 @@ document.addEventListener('click', (e) => {
   } catch (e) { /* non-fatal — indicator is best-effort */ }
 })();
 
+
+const askCharacterSelection = HwuiChatCore.installAskCharacter({ attachmentId: 'assistant-selection-attachment', getCharacterKey: () => currentCharacterKey, getMessages: () => window.loadedChat || [], bodySelector: '.model-msg .model-text', composerId: 'user-input', getName: () => currentCharacter?.name || currentCharName, getChatKey: () => [currentCharacterKey, currentChatFilename, currentChatId].join('|') });
+// Avatar Mode temporarily retired; its shared implementation remains available for restoration.
 </script>
 </body>
 </html>

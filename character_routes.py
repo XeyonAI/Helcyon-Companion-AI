@@ -1,8 +1,23 @@
 import os, json
 from flask import Blueprint, request, jsonify, send_from_directory
 from user_config import load_user_config_section, save_user_config_section
+import hashlib, io, math, tempfile, threading, subprocess
+from PIL import Image, UnidentifiedImageError
+from urllib.parse import quote
 
 character_bp = Blueprint('character', __name__)
+
+# Temporary retirement: retain all handlers and user assets for restoration.
+AVATAR_FEATURES_ENABLED = False
+
+
+@character_bp.before_request
+def _retire_avatar_routes():
+    if not AVATAR_FEATURES_ENABLED and request.endpoint in {
+        'character.avatar_studio', 'character.avatar_studio_image',
+        'character.avatar_studio_video', 'character.avatar_live',
+    }:
+        return '', 404
 
 # The characters/ folder sits next to this module in the app root. Defined
 # locally so this blueprint has no import dependency back on app.py — mirrors
@@ -25,6 +40,308 @@ CHARACTERS_DIR = os.path.join(os.path.dirname(__file__), "characters")
 # changes which card is loaded, saved, renamed or deleted.
 # --------------------------------------------------
 CHARACTER_STATE_FILES = ("_active_character.json", "_character_groups.json", "index.json")
+
+# User-owned avatar originals and framing are separate from character cards.
+AVATAR_STUDIO_DIR = os.path.join(os.path.dirname(__file__), 'users', 'avatar_studio')
+_avatar_lock = threading.RLock()
+_AVATAR_RATIOS = {'1:1', '4:3', '3:4', '16:9'}
+
+
+def _avatar_paths(key):
+    canonical = find_character_key(key) if valid_character_key(key) else None
+    if not canonical:
+        return None, None
+    digest = hashlib.sha256(canonical.casefold().encode('utf-8')).hexdigest()
+    return canonical, os.path.join(AVATAR_STUDIO_DIR, digest)
+
+
+def _avatar_read(prefix):
+    try:
+        with open(prefix + '.json', encoding='utf-8') as f:
+            data = json.load(f)
+        if not isinstance(data, dict) or not _avatar_frame(data.get('frame') or {}):
+            return None
+        for field, suffix, allowed in (('image', '.img', ('image/jpeg', 'image/png', 'image/webp')), ('video', '.vid', ('video/mp4', 'video/webm'))):
+            entry = {'file': data.get('image'), 'mime': data.get('mime')} if field == 'image' else data.get('video')
+            if entry is not None and not isinstance(entry, dict):
+                if field == 'video': data['video'] = None; continue
+                return None
+            if not entry or not entry.get('file'): continue
+            name = entry['file']
+            if not isinstance(name, str) or not name.startswith(os.path.basename(prefix) + '-') or not name.endswith(suffix) or os.path.basename(name) != name or entry.get('mime') not in allowed or not os.path.isfile(os.path.join(AVATAR_STUDIO_DIR, name)):
+                if field == 'video': data['video'] = None; continue
+                data['image'] = None; data['mime'] = None
+        if not data.get('image') and not data.get('video'): return None
+        if data.get('video') and data['video'].get('frame') and not _avatar_frame(data['video']['frame']): data['video'] = None
+        if data.get('video'):
+            video = data['video']
+            duration, trim = video.get('duration'), video.get('trim')
+            if not isinstance(duration, (int, float)) or not math.isfinite(duration) or not 0.2 <= duration <= 120 or not isinstance(trim, dict) or not _avatar_video_trim({'trim_start': trim.get('start'), 'trim_end': trim.get('end')}, duration):
+                data['video'] = None
+        if not data.get('image') and not data.get('video'): return None
+        if data.get('source') == 'video' and not data.get('video'): data['source'] = 'image'
+        if data.get('source') == 'image' and not data.get('image') and data.get('video'): data['source'] = 'video'
+        return data
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _avatar_frame(raw):
+    try:
+        ratio = raw['ratio']
+        zoom, x, y = (float(raw[k]) for k in ('zoom', 'x', 'y'))
+        if ratio not in _AVATAR_RATIOS or not all(math.isfinite(v) for v in (zoom, x, y)):
+            raise ValueError()
+        if not (1 <= zoom <= 4 and -1 <= x <= 1 and -1 <= y <= 1):
+            raise ValueError()
+        return {'ratio': ratio, 'zoom': zoom, 'x': x, 'y': y}
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _avatar_video_trim(raw, duration):
+    try:
+        start = float(raw.get('trim_start', 0))
+        end = float(raw.get('trim_end', duration))
+        if not all(math.isfinite(v) for v in (start, end)) or not 0 <= start < end <= duration + 0.01 or end - start < 0.2:
+            return None
+        return {'start': start, 'end': min(end, duration)}
+    except (TypeError, ValueError):
+        return None
+
+
+def _avatar_video_loop(raw):
+    try:
+        mode = raw.get('loop_mode', 'simple')
+        seconds = float(raw.get('crossfade_seconds', 0.5))
+        if mode not in ('simple', 'crossfade') or not math.isfinite(seconds) or not 0.05 <= seconds <= 2:
+            return None
+        return {'mode': mode, 'seconds': seconds}
+    except (TypeError, ValueError):
+        return None
+
+
+def _avatar_probe_video(path, extension):
+    """Validate local media without invoking a shell or allowing remote protocols."""
+    try:
+        result = subprocess.run(['ffprobe', '-v', 'error', '-protocol_whitelist', 'file,pipe', '-f', 'mov' if extension == '.mp4' else 'matroska', '-show_entries', 'format=format_name,duration:stream=codec_type,codec_name,width,height', '-of', 'json', path], capture_output=True, text=True, timeout=20, check=True, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        info = json.loads(result.stdout)
+        fmt = info['format']; duration = float(fmt['duration'])
+        video = next(s for s in info['streams'] if s.get('codec_type') == 'video')
+        formats = fmt['format_name'].split(',')
+        codec = video['codec_name']; width = int(video['width']); height = int(video['height'])
+        valid_format = ('mp4' in formats and codec == 'h264') if extension == '.mp4' else ('webm' in formats and codec in ('vp8', 'vp9', 'av1'))
+        if not valid_format or not math.isfinite(duration) or not 0.2 <= duration <= 120 or width < 16 or height < 16 or width > 4096 or height > 4096:
+            raise ValueError()
+        return duration
+    except FileNotFoundError:
+        raise RuntimeError('Video validation requires ffprobe on PATH')
+    except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError, StopIteration, json.JSONDecodeError):
+        raise ValueError('Use a valid MP4 (H.264) or WebM (VP8, VP9 or AV1), up to 120 seconds and 4096 pixels per side')
+
+
+@character_bp.route('/api/avatar-studio/<path:key>', methods=['GET', 'POST', 'DELETE'])
+def avatar_studio(key):
+    canonical, prefix = _avatar_paths(key)
+    if not canonical:
+        return jsonify(error='Character not found'), 404
+    with _avatar_lock:
+        old = _avatar_read(prefix)
+        if request.method == 'GET':
+            if not old:
+                return jsonify(avatar=None)
+            base = '/api/avatar-studio/' + quote(canonical, safe='')
+            image = old.get('image')
+            video = old.get('video')
+            return jsonify(avatar={'frame': old['frame'], 'image_url': base + '/image?v=' + image.split('-')[-1].removesuffix('.img') if image else None,
+                                   'video': {**video, 'url': base + '/video?v=' + video['file'].split('-')[-1].removesuffix('.vid')} if video else None,
+                                   'source': old.get('source', 'image' if image else 'video')})
+        if request.method == 'DELETE':
+            if old:
+                if request.args.get('asset') == 'video':
+                    video = old.pop('video', None)
+                    if old.get('image'):
+                        old['source'] = 'image'
+                        fd, tmp = tempfile.mkstemp(dir=AVATAR_STUDIO_DIR, suffix='.tmp')
+                        try:
+                            with os.fdopen(fd, 'w', encoding='utf-8') as f: json.dump(old, f)
+                            os.replace(tmp, prefix + '.json')
+                        finally:
+                            if os.path.exists(tmp): os.unlink(tmp)
+                    else:
+                        os.remove(prefix + '.json')
+                    if video:
+                        try: os.remove(os.path.join(AVATAR_STUDIO_DIR, video['file']))
+                        except OSError: pass
+                    return jsonify(ok=True)
+                os.remove(prefix + '.json')
+                for name in (old.get('image'), (old.get('video') or {}).get('file')):
+                    if name:
+                        try: os.remove(os.path.join(AVATAR_STUDIO_DIR, name))
+                        except OSError: pass
+            return jsonify(ok=True)
+        if request.content_length is not None and request.content_length > 101 * 1024 * 1024:
+            return jsonify(error='Upload exceeds 100 MB'), 413
+        frame = _avatar_frame(request.form)
+        if not frame:
+            return jsonify(error='Invalid framing'), 400
+        upload = request.files.get('image')
+        video_upload = request.files.get('video')
+        if upload and upload.filename and video_upload and video_upload.filename:
+            return jsonify(error='Choose one file at a time'), 400
+        image_name = old['image'] if old else None
+        mime = old.get('mime') if old else None
+        video = dict(old['video']) if old and old.get('video') else None
+        if upload and upload.filename:
+            raw = upload.stream.read(12 * 1024 * 1024 + 1)
+            if len(raw) > 12 * 1024 * 1024:
+                return jsonify(error='Image exceeds 12 MB'), 413
+            try:
+                with Image.open(io.BytesIO(raw)) as im:
+                    fmt, size = im.format, im.size
+                    if fmt not in ('JPEG', 'PNG', 'WEBP') or size[0] * size[1] > 36_000_000:
+                        raise ValueError('Unsupported or oversized image')
+                    im.verify()
+            except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+                return jsonify(error='Use a valid JPG, PNG or WebP image up to 36 megapixels'), 400
+            mime = {'JPEG': 'image/jpeg', 'PNG': 'image/png', 'WEBP': 'image/webp'}[fmt]
+            image_name = os.path.basename(prefix) + '-' + hashlib.sha256(raw).hexdigest() + '.img'
+            os.makedirs(AVATAR_STUDIO_DIR, exist_ok=True)
+            target = os.path.join(AVATAR_STUDIO_DIR, image_name)
+            if not os.path.exists(target):
+                with open(target, 'xb') as f: f.write(raw)
+        if video_upload and video_upload.filename:
+            extension = os.path.splitext(video_upload.filename)[1].lower()
+            if extension not in ('.mp4', '.webm'):
+                return jsonify(error='Choose an MP4 or WebM video'), 400
+            os.makedirs(AVATAR_STUDIO_DIR, exist_ok=True)
+            fd, staged = tempfile.mkstemp(dir=AVATAR_STUDIO_DIR, suffix=extension)
+            try:
+                digest = hashlib.sha256(); size = 0
+                with os.fdopen(fd, 'wb') as f:
+                    while True:
+                        chunk = video_upload.stream.read(1024 * 1024)
+                        if not chunk: break
+                        size += len(chunk)
+                        if size > 100 * 1024 * 1024:
+                            return jsonify(error='Video exceeds 100 MB'), 413
+                        digest.update(chunk); f.write(chunk)
+                try: duration = _avatar_probe_video(staged, extension)
+                except RuntimeError as exc: return jsonify(error=str(exc)), 503
+                except ValueError as exc: return jsonify(error=str(exc)), 400
+                trim = _avatar_video_trim(request.form, duration)
+                if not trim: return jsonify(error='Invalid video trim'), 400
+                video_name = os.path.basename(prefix) + '-' + digest.hexdigest() + '.vid'
+                target = os.path.join(AVATAR_STUDIO_DIR, video_name)
+                if not os.path.exists(target): os.replace(staged, target)
+                video = {'file': video_name, 'mime': 'video/mp4' if extension == '.mp4' else 'video/webm', 'duration': duration, 'trim': trim}
+            finally:
+                if os.path.exists(staged): os.unlink(staged)
+        elif video:
+            trim = _avatar_video_trim(request.form, video['duration']) if 'trim_start' in request.form or 'trim_end' in request.form else video['trim']
+            if not trim: return jsonify(error='Invalid video trim'), 400
+            video['trim'] = trim
+        if video:
+            if 'loop_mode' in request.form or 'crossfade_seconds' in request.form:
+                loop = _avatar_video_loop(request.form)
+                if not loop: return jsonify(error='Invalid loop settings'), 400
+                video['loop'] = loop
+            else:
+                video['loop'] = (old.get('video') or {}).get('loop', {'mode': 'simple', 'seconds': 0.5}) if old else {'mode': 'simple', 'seconds': 0.5}
+        source = request.form.get('source', old.get('source', 'image') if old else 'image')
+        if source not in ('image', 'video') or (source == 'image' and not image_name) or (source == 'video' and not video):
+            return jsonify(error='Choose a file for the selected source'), 400
+        image_frame = frame if source == 'image' or not old else old['frame']
+        if video:
+            video['frame'] = frame if source == 'video' else video.get('frame', old['frame'] if old else frame)
+        os.makedirs(AVATAR_STUDIO_DIR, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=AVATAR_STUDIO_DIR, suffix='.tmp')
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                json.dump({'image': image_name, 'mime': mime, 'video': video, 'source': source, 'frame': image_frame}, f)
+            os.replace(tmp, prefix + '.json')
+        finally:
+            if os.path.exists(tmp): os.unlink(tmp)
+        for previous, current in ((old.get('image') if old else None, image_name), ((old.get('video') or {}).get('file') if old else None, video.get('file') if video else None)):
+            if previous and previous != current:
+                try: os.remove(os.path.join(AVATAR_STUDIO_DIR, previous))
+                except OSError: pass
+        return jsonify(ok=True)
+
+
+@character_bp.route('/api/avatar-studio/<path:key>/image', methods=['GET'])
+def avatar_studio_image(key):
+    from flask import send_file
+    _, prefix = _avatar_paths(key)
+    if not prefix: return ('', 404)
+    with _avatar_lock:
+        data = _avatar_read(prefix)
+        if not data: return ('', 404)
+        with open(os.path.join(AVATAR_STUDIO_DIR, data['image']), 'rb') as f:
+            content = io.BytesIO(f.read())
+        response = send_file(content, mimetype=data['mime'])
+        response.headers['Cache-Control'] = 'private, no-cache'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        return response
+
+
+@character_bp.route('/api/avatar-studio/<path:key>/video', methods=['GET'])
+def avatar_studio_video(key):
+    from flask import send_file
+    _, prefix = _avatar_paths(key)
+    if not prefix: return ('', 404)
+    with _avatar_lock:
+        data = _avatar_read(prefix)
+        video = data.get('video') if data else None
+        if not video: return ('', 404)
+        response = send_file(os.path.join(AVATAR_STUDIO_DIR, video['file']), mimetype=video['mime'], conditional=True)
+        response.headers['Cache-Control'] = 'private, no-cache'
+        response.headers['X-Content-Type-Options'] = 'nosniff'
+        return response
+
+
+@character_bp.route('/api/avatar-live/<action>', methods=['POST'])
+def avatar_live(action):
+    """Local-only optional worker; no paths supplied by the browser are used."""
+    import request_security
+    if not request_security.is_local_request(): return jsonify(error='Local desktop only'), 403
+    from avatar_live import worker
+    token = request.headers.get('X-Avatar-Token', '')
+    try:
+        if action == 'start':
+            key = request.form.get('key', '')
+            canonical, prefix = _avatar_paths(key)
+            if not canonical: return jsonify(error='Character not found'), 404
+            with _avatar_lock:
+                data = _avatar_read(prefix)
+                video = data.get('video') if data else None
+                if not video or data.get('source') != 'video':
+                    return jsonify(error='Select a saved idle video in Avatar Studio'), 400
+                path = os.path.join(AVATAR_STUDIO_DIR, video['file'])
+                token = worker.start(canonical, path, video['trim'])
+            return jsonify(token=token)
+        if action == 'status': return jsonify(worker.status(token))
+        if action == 'stop':
+            if not token or not worker.stop(token): raise PermissionError()
+            return jsonify(ok=True)
+        if action == 'render':
+            upload = request.files.get('audio')
+            if not upload: return jsonify(error='WAV required'), 400
+            data = upload.stream.read(8 * 1024 * 1024 + 1)
+            job = worker.render(token, request.form.get('key', ''), data)
+            return jsonify(job=job)
+        if action == 'cancel':
+            worker.cancel(token, request.form.get('job', '')); return jsonify(ok=True)
+        if action == 'frame':
+            now = float(request.form.get('time', 'nan'))
+            if not math.isfinite(now) or now < 0 or now > 30: return jsonify(error='Invalid timestamp'), 400
+            frame = worker.frame(token, request.form.get('job', ''), now)
+            return jsonify(frame=frame)
+        return jsonify(error='Unknown action'), 404
+    except PermissionError:
+        return jsonify(error='Avatar session expired'), 403
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        return jsonify(error=str(exc)[:300]), 400
 
 _INVALID_KEY_CHARS = set('<>:"/\\|?*')
 _RESERVED_KEYS = {"con", "prn", "aux", "nul"} \

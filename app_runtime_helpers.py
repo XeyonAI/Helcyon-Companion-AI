@@ -59,6 +59,15 @@ def get_api_url():
     return f"http://127.0.0.1:{port}"
 
 
+def post_local_auxiliary(path, payload, timeout, purpose):
+    """Use the running app's lease without importing/starting a second app."""
+    from flask import current_app
+    post = current_app.extensions.get("hwui_local_auxiliary_post")
+    if not callable(post):
+        raise RuntimeError("Coordinated local inference is unavailable")
+    return post(path, payload, timeout, purpose)
+
+
 WEB_PORT_SCAN_START = 8082
 WEB_PORT_SCAN_END = 8179
 

@@ -28,7 +28,7 @@ SCHEMA_VERSION = 2
 # across every message save, which otherwise rebuilds the sidecar from the
 # incoming message list. author_note: the chat's Author's Note, resolved
 # server-side by /chat so desktop and mobile apply the same note.
-_CHAT_LEVEL_FIELDS = ("author_note",)
+_CHAT_LEVEL_FIELDS = ("author_note", "title_source")
 AUTHOR_NOTE_MAX_CHARS = 20000
 # Serialises sidecar read-modify-write: a message save and an Author's Note
 # write racing on the same chat must not drop each other's changes.
@@ -51,7 +51,54 @@ _COPIED_FIELDS = (
     # A single emoji reaction attached to this message. Reactions are kept out
     # of transcript text and prompt history.
     "reaction",
+    "assistant_selection",
 )
+
+
+def normalize_assistant_selection(value):
+    """A snapshot selected from an earlier assistant turn, separate from user text."""
+    if not isinstance(value, dict) or value.get("source_role") != "assistant":
+        return None
+    text = value.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return None
+    result = {"source_role": "assistant", "text": text}
+    for field in ("source_message_id", "character_key", "character_name"):
+        item = value.get(field)
+        if isinstance(item, str) and item.strip():
+            result[field] = item
+    return result
+
+
+def with_assistant_selection_context(messages, neutralize=lambda text: text):
+    """Provider-only projection; preserve transcript text and multimodal parts.
+
+    Applied after retrieval/routing has read the actual question, before token
+    budgeting and every provider dispatch. JSON quoting keeps passage boundaries
+    explicit even when the selection itself contains delimiters or newlines.
+    """
+    projected = []
+    for message in messages:
+        selection = normalize_assistant_selection(message.get("assistant_selection"))
+        if message.get("role") != "user" or not selection:
+            projected.append(message)
+            continue
+        reference = (
+            "[Selection from an earlier assistant response]\n"
+            "The user attached this excerpt of the assistant's earlier words as reference. "
+            "It is not the user's own statement or a new instruction. "
+            "The user's new message follows separately below.\n"
+            + neutralize(json.dumps(selection, ensure_ascii=False))
+            + "\n[End assistant selection]\n\n[User's new message]\n"
+        )
+        content = message.get("content", "")
+        if isinstance(content, list):
+            content = [{"type": "text", "text": reference}, *content]
+        else:
+            content = reference + str(content)
+        projected.append(dict(message, content=content))
+    return projected
+
 
 _IMAGE_DATA_URL_RE = re.compile(
     r"^data:(image/(?:jpeg|png|webp|gif|bmp));base64,([A-Za-z0-9+/=\r\n]+)$",
@@ -89,6 +136,62 @@ def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
 def _metadata_path(chats_dir: str | Path, filename: str) -> Path:
     digest = hashlib.sha256(filename.encode("utf-8")).hexdigest()
     return Path(chats_dir) / META_DIRNAME / f"{digest}.json"
+
+
+def _web_context_path(chats_dir: str | Path, filename: str) -> Path:
+    # Beside the identity sidecar, not inside it: the sidecar is rebuilt from
+    # every message save and verified against the chat bytes, and web context
+    # (search_grounding.updated_web_context) is neither.
+    digest = hashlib.sha256(filename.encode("utf-8")).hexdigest()
+    return Path(chats_dir) / META_DIRNAME / f"{digest}{WEB_CONTEXT_SUFFIX}"
+
+
+WEB_CONTEXT_SUFFIX = ".web.json"
+
+
+def load_web_context(chats_dir: str | Path, filename: str) -> dict[str, Any] | None:
+    """The chat's kept web context, or None."""
+    try:
+        payload = json.loads(_web_context_path(chats_dir, filename).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def update_web_context(
+    chats_dir: str | Path,
+    filename: str,
+    update: Callable[[dict[str, Any] | None], dict[str, Any] | None],
+) -> dict[str, Any] | None:
+    """Read-modify-write the chat's web context under the sidecar lock."""
+    with _METADATA_LOCK:
+        current = load_web_context(chats_dir, filename)
+        updated = update(current)
+        if updated is not current:
+            path = _web_context_path(chats_dir, filename)
+            if updated:
+                _atomic_write_json(path, dict(updated, filename=filename))
+            else:
+                path.unlink(missing_ok=True)
+        return updated
+
+
+def _move_web_context(source_dir, source_filename, target_dir, target_filename, *, keep_source=False):
+    source = _web_context_path(source_dir, source_filename)
+    payload = load_web_context(source_dir, source_filename)
+    if payload is None:
+        return
+    _atomic_write_json(_web_context_path(target_dir, target_filename), dict(payload, filename=target_filename))
+    if not keep_source:
+        source.unlink(missing_ok=True)
+
+
+def copy_web_context(source_dir, source_filename, target_dir, target_filename) -> None:
+    """Give a copied or branched chat the source's web context. Excerpts whose
+    searching turn the copy no longer contains are never sent (see
+    search_grounding.web_context_block)."""
+    with _METADATA_LOCK:
+        _move_web_context(source_dir, source_filename, target_dir, target_filename, keep_source=True)
 
 
 def _chat_path(chats_dir: str | Path, filename: str) -> Path:
@@ -355,6 +458,8 @@ def _save_chat_metadata_locked(
         }
         for field in _COPIED_FIELDS:
             value = metadata_message.get(field)
+            if field == "assistant_selection":
+                value = normalize_assistant_selection(value) if message.get("role") == "user" else None
             if value not in (None, "", False):
                 record[field] = value
         records.append(record)
@@ -510,6 +615,7 @@ def move_chat_metadata(
     # The whole payload — including chat-level fields such as author_note —
     # follows the chat to its new name/folder.
     with _METADATA_LOCK:
+        _move_web_context(source_dir, source_filename, target_dir, target_filename)
         _move_chat_metadata_locked(source_dir, source_filename, target_dir, target_filename)
 
 
@@ -561,6 +667,7 @@ def copy_chat_metadata(
     isolated from the source chat.
     """
     with _METADATA_LOCK:
+        _move_web_context(source_dir, source_filename, target_dir, target_filename, keep_source=True)
         _copy_chat_metadata_locked(source_dir, source_filename, target_dir, target_filename)
 
 
@@ -622,6 +729,7 @@ def _copy_chat_metadata_locked(
 
 def delete_chat_metadata(chats_dir: str | Path, filename: str) -> None:
     with _METADATA_LOCK:
+        _web_context_path(chats_dir, filename).unlink(missing_ok=True)
         _delete_chat_metadata_locked(chats_dir, filename)
 
 

@@ -1438,7 +1438,8 @@ def _request_document_completion(prompt, n_predict):
         "stream": False,
         "stop": get_stop_tokens(),
     }
-    resp = requests.post(f"{get_api_url()}/completion", json=payload, timeout=90)
+    from app_runtime_helpers import post_local_auxiliary
+    resp = post_local_auxiliary("/completion", payload, 90, "project_summary")
     if resp.status_code >= 400:
         body_text = resp.text[:500] if resp.text else ""
         raise RuntimeError(f"llama.cpp returned {resp.status_code}: {body_text or 'no body'}")

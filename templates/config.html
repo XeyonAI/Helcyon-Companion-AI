@@ -7,7 +7,7 @@
        127.0.0.1 origin. -->
   <script src="/build_scope.js"></script>
   <title>Helcyon Config</title>
-  <link rel="stylesheet" href="/style.css?v=44" />
+  <link rel="stylesheet" href="/style.css?v=49" />
   <script src="/static/text_scale.js?v=3" defer></script>
   <style>
     /* Model switching belongs on the main chat page, not Settings. Keep its
@@ -282,7 +282,8 @@
     .config-box-surface > h4:first-child {
       margin-top: 0 !important;
     }
-    /* Random Check-ins use the shared bordered-card style and compact labels. */
+    /* Random Check-ins: same card vocabulary as Voice Forge (bordered config-box cards,
+       h4 card titles, compact 12px labels, muted 11px hints). Ids and handlers are untouched. */
     #tab-random-checkins .random-checkin-intro {
       padding: 10px 12px; margin: 0 0 16px; border: 1px solid var(--config-box-border, var(--field-border, #293238));
       border-radius: 6px; background: var(--config-box-bg, var(--bench-box, #242424));
@@ -387,6 +388,43 @@
       #tab-random-checkins .random-checkin-full { grid-column: auto; }
       #tab-random-checkins .random-checkin-quiet-panel { grid-template-columns: 1fr; gap: 14px; }
       #tab-random-checkins .random-checkin-quiet-divider { width: 100%; height: 1px; }
+    }
+    #about-hwui-btn, #about-hwui-overlay {
+      --about-hwui-width: min(420px, max(220px, calc(var(--chat-sidebar-width, 330px) * 0.75)), calc(var(--chat-sidebar-width, 330px) - 16px));
+    }
+    #about-hwui-btn {
+      position: fixed; left: calc((var(--chat-sidebar-width, 330px) - var(--about-hwui-width)) / 2); bottom: 12px; z-index: 91;
+      width: var(--about-hwui-width); box-sizing: border-box;
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      height: 42px; min-height: 42px; padding: 8px 10px;
+      background: rgba(255,255,255,0.025); border: 1px solid var(--sidebar-border, #293238);
+      border-radius: 7px;
+      color: #8f9baa; font-size: 13px; cursor: pointer; text-align: center;
+    }
+    #about-hwui-btn span { white-space: nowrap; }
+    #about-hwui-btn:hover, #about-hwui-btn:focus-visible { color: #fff; background: var(--sidebar-button-hover, rgba(255,255,255,0.06)); outline: none; }
+    #about-hwui-overlay {
+      position: fixed; inset: 0; display: none; z-index: 1300; pointer-events: none;
+    }
+    #about-hwui-overlay.open { display: block; }
+    #about-hwui-modal {
+      position: fixed; left: calc((var(--chat-sidebar-width, 330px) - var(--about-hwui-width, 180px)) / 2); bottom: 64px;
+      width: var(--about-hwui-width, 180px);
+      max-height: calc(100vh - 136px); max-height: calc(100dvh - 136px);
+      overflow-y: auto; box-sizing: border-box; padding: 18px 20px 20px;
+      background: var(--modal-bg, #1a1f2a); border: 1px solid var(--modal-border, #2d394b);
+      border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
+      pointer-events: auto;
+    }
+    .about-hwui-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+    .about-hwui-header h2 { margin: 0; color: #fff; font-size: 17px; line-height: 1.25; }
+    .about-hwui-list { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; margin: 0 0 16px; font-size: 13px; }
+    .about-hwui-list dt { color: #8f9baa; }
+    .about-hwui-list dd { margin: 0; color: #e6ebf1; text-align: right; }
+    #about-hwui-link { color: #8ab4f8; font-size: 13px; text-decoration: none; }
+    #about-hwui-link:hover { text-decoration: underline; }
+    @media (max-height: 520px) {
+      #about-hwui-modal { bottom: 64px; max-height: calc(100vh - 136px); max-height: calc(100dvh - 136px); }
     }
     #advanced-settings-overlay {
       position: fixed;
@@ -1279,7 +1317,8 @@
     #config-page #tab-random-checkins .random-checkin-field > select {
       max-width: 360px;
     }
-    /* Keep the compact layout's vertical rhythm deliberate and consistent. */
+
+/* Keep the compact layout's vertical rhythm deliberate and consistent. */
     #config-page #container .config-tab-panel h3 {
       margin-top: 14px;
       margin-bottom: 7px;
@@ -1639,13 +1678,13 @@
          model first, with the backend indicator immediately to its right. -->
     <div style="position:fixed; top:72px; left:calc(var(--chat-sidebar-width, 330px) + 26px); z-index:999; display:flex; align-items:center; gap:8px;">
       <button id="model-display" onclick="toggleModelPicker()" title="Switch model" style="
-        background: rgba(74, 106, 138, 0.18); border: 1px solid rgba(74, 106, 138, 0.75);
+        background: rgba(210, 130, 20, 0.18); border: 1px solid rgba(255, 175, 55, 0.55);
         border-radius: 20px; padding: 7px 16px 7px 14px; font-size: 14px; color: #fff0cf;
         cursor: pointer; display: flex; align-items: center; gap: 7px; white-space: nowrap;
-        max-width: 280px; transition: border-color 0.15s, background 0.15s;
+        max-width: 190px; transition: border-color 0.15s, background 0.15s;
         position: relative; overflow: hidden;
-      " onmouseover="this.style.borderColor='#4a6a8a'; this.style.background='rgba(74,106,138,0.28)'" onmouseout="this.style.borderColor='rgba(74,106,138,0.75)'; this.style.background='rgba(74,106,138,0.18)'">
-        <span id="model-load-progress" aria-hidden="true" style="position:absolute; inset:0 auto 0 0; width:0; background:rgba(74,106,138,0.35); pointer-events:none;"></span>
+      " onmouseover="this.style.borderColor='#ffb347'; this.style.background='rgba(220,140,20,0.28)'" onmouseout="this.style.borderColor='rgba(255,175,55,0.55)'; this.style.background='rgba(210,130,20,0.18)'">
+        <span id="model-load-progress" aria-hidden="true" style="position:absolute; inset:0 auto 0 0; width:0; background:rgba(235,145,25,0.42); pointer-events:none;"></span>
         <span id="model-display-name" style="position:relative; z-index:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Loading...</span>
         <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="position:relative; z-index:1; flex-shrink:0; opacity:0.45;"><polyline points="6 9 12 15 18 9"></polyline></svg>
       </button>
@@ -1690,6 +1729,30 @@
         <span>Automatic local memory</span>
       </label>
       <button id="save-auto-memory-btn" type="button" onclick="saveAutoMemorySetting()">💾 Save Memory Setting</button>
+      <label class="sampling-memory-toggle" for="auto-mmproj-enabled" title="Load each model with its saved projector binding. Off keeps the manual Attach/Detach settings.">
+        <input type="checkbox" id="auto-mmproj-enabled" onchange="saveAutoMmprojSetting()" disabled>
+        <span>Automatic vision projector</span>
+      </label>
+    </div>
+
+    <!-- About Helcyon-WebUI: anchored to the bottom of the sidebar, outside its scroll area. -->
+    <button id="about-hwui-btn" type="button" onclick="openAboutHwui()" aria-haspopup="dialog" aria-controls="about-hwui-overlay">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+      <span>About Helcyon-WebUI</span>
+    </button>
+    <div id="about-hwui-overlay" aria-hidden="true">
+      <div id="about-hwui-modal" role="dialog" aria-modal="false" aria-labelledby="about-hwui-title">
+        <div class="about-hwui-header">
+          <h2 id="about-hwui-title">Helcyon-WebUI</h2>
+          <button class="advanced-settings-close" type="button" onclick="closeAboutHwui()" aria-label="Close About Helcyon-WebUI">&times;</button>
+        </div>
+        <dl class="about-hwui-list">
+          <dt>Version</dt><dd id="about-hwui-version">Loading…</dd>
+          <dt id="about-hwui-edition-label">Edition</dt><dd id="about-hwui-edition"></dd>
+          <dt id="about-hwui-status-label">Status</dt><dd id="about-hwui-status"></dd>
+        </dl>
+        <a id="about-hwui-link" href="https://github.com/XeyonAI/Helcyon-WebUI" target="_blank" rel="noopener noreferrer">View on GitHub</a>
+      </div>
     </div>
 
     <div id="sampling-settings-overlay" aria-hidden="true">
@@ -2107,20 +2170,10 @@
               <option value="xtts">XTTS v2</option>
               <option value="chatterbox">Chatterbox</option>
               <option value="qwen-fast">Qwen3-TTS Native 0.6B (Streaming)</option>
-              <option value="qwentts-cpp">qwentts.cpp 1.7B Base (Experimental)</option>
               <option value="omnivoice">OmniVoice — zero-shot cloning</option>
               <option value="kokoro">Kokoro</option>
               <option value="none">None (Disabled)</option>
             </select>
-            <div id="qwentts-cpp-options" style="display:none; margin-bottom:8px;">
-              <label for="qwentts-cpp-quantization">qwentts.cpp quantization:</label>
-              <select id="qwentts-cpp-quantization" style="width:100%;">
-                <option value="Q8_0">Q8_0 (quality baseline)</option>
-                <option value="Q4_K_M">Q4_K_M (lower VRAM)</option>
-                <option value="Q3_K_M">Q3_K_M (lowest VRAM, Q4 tokenizer)</option>
-              </select>
-              <div style="font-size:10px; color:#666; margin-top:4px;">Changing backend or quantization takes effect after restarting the HWUI Launcher.</div>
-            </div>
             <div id="qwen-fast-options" style="display:none; margin-bottom:8px;">
               <label for="qwen-fast-talker-quantization">Qwen3-TTS Native talker quantization:</label>
               <select id="qwen-fast-talker-quantization" style="width:100%;">
@@ -2163,9 +2216,26 @@
             <label style="font-size:11px; color:#aaa; display:block; margin-bottom:3px;">Vision Projector - mmproj <span style="color:#777;">(optional - loaded alongside the current model so image turns work without model switching)</span></label>
             <div style="display:flex; align-items:center; gap:6px; margin-bottom:12px;">
               <input id="llama-mmproj-path" type="text" placeholder="C:\path\to\model.mmproj.gguf" style="flex:1; box-sizing:border-box; background:#111; border:1px solid #333; color:#ccc; border-radius:4px; padding:3px 6px; font-size:11px; height:24px;">
-              <button onclick="browseFile('llama-mmproj-path','gguf')" title="Browse for an mmproj .gguf file" style="background:#1a2a3a; border:1px solid #345; color:#aaa; border-radius:4px; padding:0; font-size:13px; cursor:pointer; width:26px; height:24px; flex-shrink:0; display:flex; align-items:center; justify-content:center;">&#128193;</button>
+              <button onclick="browseFile('llama-mmproj-path','gguf',document.getElementById('llama-models-dir').value.trim() + '/Vision')" title="Browse for an mmproj .gguf file" style="background:#1a2a3a; border:1px solid #345; color:#aaa; border-radius:4px; padding:0; font-size:13px; cursor:pointer; width:26px; height:24px; flex-shrink:0; display:flex; align-items:center; justify-content:center;">&#128193;</button>
               <button onclick="attachMmproj()" title="Save the mmproj path and apply it to the current local model configuration. Leave the path empty to find the projector named after the current model" style="background:#1a2a3a; border:1px solid #345; color:#aaa; border-radius:4px; padding:0 8px; font-size:11px; cursor:pointer; height:24px; flex-shrink:0; white-space:nowrap;">Attach</button>
               <button onclick="detachMmproj()" title="Clear the mmproj path so the projector is detached from future model launches" style="background:#1a2a3a; border:1px solid #345; color:#aaa; border-radius:4px; padding:0 8px; font-size:11px; cursor:pointer; height:24px; flex-shrink:0; white-space:nowrap;">Detach</button>
+            </div>
+
+            <div style="border-top:1px solid #444; padding-top:12px; margin-bottom:16px;">
+              <h4 style="margin:0 0 8px;">Model &amp; projector binding</h4>
+              <div class="adv-help">Choose a model and its matching mmproj. With Automatic vision projector enabled, the saved binding is used on every model load. Unbound models load text-only. Off uses the manual projector above. Attach/Detach also update the current model's binding when auto-load is on. Changes apply on the next model load; reload an already running model to apply them.</div>
+              <label for="mmproj-binding-model" style="font-size:11px; color:#aaa;">Model</label>
+              <select id="mmproj-binding-model" onchange="showMmprojBinding()" style="width:100%; box-sizing:border-box; margin:4px 0 8px; background:#111; color:#ccc; border:1px solid #333; border-radius:4px; padding:6px;"></select>
+              <label for="mmproj-binding-path" style="font-size:11px; color:#aaa;">Matching vision projector</label>
+              <div style="display:flex; gap:6px; margin:4px 0 8px;">
+                <input id="mmproj-binding-path" type="text" placeholder="Select an mmproj .gguf from models/Vision" style="flex:1; min-width:0; background:#111; color:#ccc; border:1px solid #333; border-radius:4px; padding:6px;">
+                <button type="button" onclick="browseFile('mmproj-binding-path','gguf',document.getElementById('llama-models-dir').value.trim() + '/Vision')" title="Browse models/Vision for a matching projector">&#128193;</button>
+              </div>
+              <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                <button type="button" onclick="saveMmprojBinding(false)">Save binding</button>
+                <button type="button" onclick="saveMmprojBinding(true)">Remove binding</button>
+              </div>
+              <div id="mmproj-binding-status" class="adv-help" role="status" style="overflow-wrap:anywhere; margin-top:8px;"></div>
             </div>
 
             <label style="font-size:11px; color:#aaa; display:block; margin-bottom:3px;">LoRA <span style="color:#777;">(optional - adapter applied on next llama.cpp launch)</span></label>
@@ -2182,7 +2252,7 @@
 
         <!-- ADVANCED -->
         <div class="adv-panel" id="adv-panel-advanced" role="region" aria-label="Advanced">
-          <header class="adv-page-head"><span class="bench-eyebrow">Settings</span><h2>Advanced</h2><p>Image generation, launch configuration presets and reset.</p></header>
+          <header class="adv-page-head"><span class="bench-eyebrow">Settings</span><h2>Advanced</h2><p>Image generation, launch configuration presets, prompt mode and reset.</p></header>
           <div class="adv-grid">
             <section class="advanced-settings-card">
               <h3>&#127912; ComfyUI image generation</h3>
@@ -2237,7 +2307,20 @@
                 <div class="adv-help">Restores settings.json from settings.default.json. This cannot be undone.</div>
             <button onclick="resetToDefault()" title="Wipe settings.json and restore from settings.default.json" style="background:#3a1a1a; border:1px solid #6a2a2a; color:#e88; width:100%; font-size:12px; padding:5px 0; border-radius:3px; cursor:pointer; margin-bottom:10px;">&#8634; Reset All Settings to Default</button>
               </section>
-
+              <section class="advanced-settings-card">
+                <h3>Prompt mode</h3>
+                <div class="adv-help">Choose how much prompt context the model receives. This applies across local model families and text based cloud backends; Full keeps the normal prompt.</div>
+                <label for="prompt-mode-select">Prompt context</label>
+                <select id="prompt-mode-select" onchange="setPromptMode(this.value)" style="width:100%; background:#111; border:1px solid #333; color:#ccc; border-radius:4px; padding:6px 8px; font-size:13px; margin:4px 0 8px;">
+                  <option value="bare">Bare — conversation only</option>
+                  <option value="core_lite">Core Lite — conversation + short character identity</option>
+                  <option value="core">Core (legacy) — system prompt and full character identity</option>
+                  <option value="core_ooc">Core + OOC — identity and post-history instructions</option>
+                  <option value="full">Full — normal prompt</option>
+                </select>
+                <div id="prompt-mode-status" class="adv-help" role="status" aria-live="polite" style="min-height:16px; margin-bottom:8px;">Loading prompt mode…</div>
+                <a href="/api/prompt_diagnostic?format=text" target="_blank" rel="noopener" style="color:#8ab4f8; font-size:12px;">View last prompt and sampling</a>
+              </section>
             </div>
           </div>
         </div>
@@ -2684,9 +2767,8 @@
       <div id="tab-voice-forge" class="config-tab-panel">
         <div class="voice-forge-upgrade">
           <h3>Voice Forge</h3>
-          <p>Create new voices by blending two reference voices, preview them and save them to your voice library.</p>
-          <p>Voice Forge is available in HWUI Pro.</p>
-          <button type="button" onclick="showHwuiProModal('Voice Forge', 'Voice Forge is available in HWUI Pro.')">Learn more</button>
+          <p>Voice creation is available in HWUI Pro.</p>
+          <button type="button" onclick="showHwuiProModal('Voice Forge', 'Voice creation is available in HWUI Pro.')">Learn more</button>
         </div>
       </div><!-- end tab-voice-forge -->
 
@@ -2980,8 +3062,8 @@
 
             <section class="bench-rail-section">
               <h4>Automated Judge</h4>
-              <p class="bench-muted">Automated benchmark judging is available in HWUI Pro.</p>
-              <button type="button" class="bench-secondary-btn" onclick="showHwuiProModal('Helcyon-Bench', 'Automated judging is available in HWUI Pro.')">Learn more</button>
+              <p>Automated benchmark judging is available in HWUI Pro.</p>
+              <button type="button" onclick="showHwuiProModal('Helcyon-Bench', 'Automated judging is available in HWUI Pro.')">Learn more</button>
             </section>
 
             <section class="bench-rail-section bench-history-section">
@@ -3117,23 +3199,15 @@
               </section>
 
               <section class="bench-run-actions">
-                <button id="bench-judge-run" data-bench-judge-run type="button" class="bench-primary-btn" onclick="startBenchJudgeRun()" disabled>Judge benchmark</button>
                 <button type="button" class="bench-secondary-btn" onclick="resetCurrentBenchRun()">Reset current benchmark run</button>
                 <button type="button" class="bench-secondary-btn" onclick="clearAllBenchResponses()">Clear All Benchmark Responses</button>
                 <div class="bench-progress-copy"><span id="bench-run-progress-label">Response readiness</span><strong id="bench-run-progress">0 / 10 responses</strong></div>
               </section>
 
               <section class="bench-section-card bench-sessions-section">
-                <div class="bench-section-heading">
-                  <div><span class="bench-eyebrow">Saved Sessions</span><h3>Previously saved sessions</h3></div>
-                </div>
-                <p class="bench-muted">Free can list saved sessions. Saving, loading and deleting complete sessions are available in HWUI Pro.</p>
-                <div class="bench-pack-controls bench-sessions-controls">
-                  <label>Saved Sessions<select id="bench-session-select"><option value="">No saved sessions yet</option></select></label>
-                  <button type="button" class="bench-primary-btn" onclick="saveBenchSession()">Save All</button>
-                  <button type="button" class="bench-secondary-btn" onclick="loadSelectedBenchSession()">Load Session</button>
-                  <button type="button" onclick="confirmBenchSessionDelete()">Delete Session</button>
-                </div>
+                <div class="bench-section-heading"><div><span class="bench-eyebrow">Saved Sessions</span><h3>Previously saved comparisons</h3></div></div>
+                <label>Saved Sessions<select id="bench-session-select"><option value="">No saved sessions</option></select></label>
+                <p class="bench-muted">Saved-session browsing is read-only in Free.</p>
               </section>
 
               <section id="bench-completed-results" class="bench-completed-results" aria-live="polite" hidden>
@@ -3214,7 +3288,7 @@
 
   </div><!-- end #main -->
 
-  <script src="/static/helcyon_bench_integration.js?v=10"></script>
+  <script src="/static/helcyon_bench_integration.js?v=9"></script>
 <script>
   function switchConfigTab(tabId, btn) {
     document.body.classList.toggle('bench-config-active', tabId === 'helcyon-bench' || tabId === 'hf-models');
@@ -3590,44 +3664,18 @@
     await refreshRandomCheckinMobileDevices();
   }
 
-  let voiceForgeInitialised = false;
-  let voiceForgeSettingsLoaded = false;
-  let voiceForgeResultId = '';
-  let voiceForgeResultTranscript = '';
-  const voiceForgePreviews = {
-    A: { audio: null, objectUrl: '' },
-    B: { audio: null, objectUrl: '' }
-  };
-
-  async function deleteVoiceForgeExisting(slot) { showHwuiProModal("Voice Forge", "Creating and managing voices is available in HWUI Pro."); return; }
-
-  async function toggleVoiceForgePreview(slot) { showHwuiProModal("Voice Forge", "Voice preview is available in HWUI Pro."); return; }
-
-  async function loadVoiceForgeTestText() { showHwuiProModal("Voice Forge", "Voice Forge settings are available in HWUI Pro."); return; }
-
-  async function saveVoiceForgeTestText() { showHwuiProModal("Voice Forge", "Voice Forge settings are available in HWUI Pro."); return; }
-
-  let voiceForgeTemplates = {};
-
-  async function refreshVoiceForgeTemplates() { return; }
-
-  function loadVoiceForgeTemplate() { showHwuiProModal("Voice Forge", "Voice Forge templates are available in HWUI Pro."); return; }
-
-  function saveVoiceForgeTemplate() { showHwuiProModal("Voice Forge", "Voice Forge templates are available in HWUI Pro."); return; }
-
-  async function submitVoiceForgeTemplate() { showHwuiProModal("Voice Forge", "Voice Forge templates are available in HWUI Pro."); return; }
-
-  async function deleteVoiceForgeTemplate() { showHwuiProModal("Voice Forge", "Voice Forge templates are available in HWUI Pro."); return; }
-
-  async function exportVoiceForgeVoice() { showHwuiProModal("Voice Forge", "Exporting generated voices is available in HWUI Pro."); return; }
-
-  async function initialiseVoiceForge(force = false) { showHwuiProModal("Voice Forge", "Voice Forge is available in HWUI Pro."); return; }
-
-  async function generateVoiceForgeBlend() { showHwuiProModal("Voice Forge", "Blending voices is available in HWUI Pro."); return; }
-
-  async function saveVoiceForgeVoice() { showHwuiProModal("Voice Forge", "Saving generated voices is available in HWUI Pro."); return; }
-
-  const BENCH_FORM_STATE_KEY = 'hwui_helcyon_bench_form_state';
+  function deleteVoiceForgeExisting() { showHwuiProModal('Voice Forge', 'Managing voices is available in HWUI Pro.'); }
+  function toggleVoiceForgePreview() { showHwuiProModal('Voice Forge', 'Voice previews are available in HWUI Pro.'); }
+  function loadVoiceForgeTestText() { showHwuiProModal('Voice Forge', 'Voice Forge settings are available in HWUI Pro.'); }
+  function saveVoiceForgeTestText() { showHwuiProModal('Voice Forge', 'Voice Forge settings are available in HWUI Pro.'); }
+  function loadVoiceForgeTemplate() { showHwuiProModal('Voice Forge', 'Voice templates are available in HWUI Pro.'); }
+  function saveVoiceForgeTemplate() { showHwuiProModal('Voice Forge', 'Voice templates are available in HWUI Pro.'); }
+  function submitVoiceForgeTemplate() { showHwuiProModal('Voice Forge', 'Voice templates are available in HWUI Pro.'); }
+  function deleteVoiceForgeTemplate() { showHwuiProModal('Voice Forge', 'Voice templates are available in HWUI Pro.'); }
+  function exportVoiceForgeVoice() { showHwuiProModal('Voice Forge', 'Exporting created voices is available in HWUI Pro.'); }
+  function initialiseVoiceForge() { showHwuiProModal('Voice Forge', 'Voice creation is available in HWUI Pro.'); }
+  function generateVoiceForgeBlend() { showHwuiProModal('Voice Forge', 'Voice generation is available in HWUI Pro.'); }
+  function saveVoiceForgeVoice() { showHwuiProModal('Voice Forge', 'Saving created voices is available in HWUI Pro.'); }
   let helcyonBenchPacks = [];
   let helcyonBenchResults = [];
   let helcyonBenchStrength = { models: [], leaderboard: [], score_entries: [], benchmark_categories: [], score_categories: [], aliases: {} };
@@ -3637,6 +3685,9 @@
   let helcyonBenchLeaderboardMetric = 'current';
   let helcyonBenchSaveTimer = null;
   let helcyonBenchSaveVersion = 0;
+  let helcyonBenchJudgeSettings = { configured: false, endpoints: [] };
+  let helcyonBenchJudgeJob = null;
+  let helcyonBenchJudgePollTimer = null;
   const helcyonBenchConsolidationSelection = new Set();
   const BENCH_PACK_EDITOR_SLOTS = 5;
   let helcyonBenchPackEditorBoundId = null;
@@ -3695,54 +3746,16 @@
     }
   }
 
-  async function persistBenchFormStateLocally(state = readBenchFormState()) {
-    localStorage.setItem(BENCH_FORM_STATE_KEY, JSON.stringify(state));
-    return state;
-  }
+  async function persistBenchSessionState(state = readBenchFormState()) {}
 
-  async function hydrateBenchSessionState() {
-    return readBenchFormState();
-  }
+  async function hydrateBenchSessionState() { return readBenchFormState(); }
 
   function queueBenchSessionPersist() {
     if (helcyonBenchSaveTimer) clearTimeout(helcyonBenchSaveTimer);
-    helcyonBenchSaveTimer = setTimeout(() => persistBenchFormStateLocally(), 180);
+    helcyonBenchSaveTimer = setTimeout(() => persistBenchSessionState(), 180);
   }
 
-  function saveBenchFormState() {
-    const state = readBenchFormState();
-    state.model_a = document.getElementById('bench-model-a')?.value || '';
-    state.model_b = document.getElementById('bench-model-b')?.value || '';
-    state.selected_view = document.querySelector('.bench-view.active')?.id.replace('bench-view-', '') || state.selected_view || 'test';
-    state.selected_category = document.getElementById('bench-pack-category')?.value || state.selected_category || '';
-    state.selected_pack = helcyonBenchActivePack?.id || document.getElementById('bench-pack-select')?.value || state.selected_pack || '';
-    state.active_prompt_test_id = document.querySelector('.bench-prompt-card[open]')?.dataset.testId || state.active_prompt_test_id || '';
-    state.filters = {
-      results_category: document.getElementById('bench-results-category')?.value || '',
-      results_model: document.getElementById('bench-results-model')?.value || '',
-      results_score: document.getElementById('bench-results-score')?.value || '',
-      results_sort: document.getElementById('bench-results-sort')?.value || '',
-      results_date: document.getElementById('bench-results-date')?.value || '',
-      leaderboard_search: document.getElementById('bench-leaderboard-search')?.value || '',
-      leaderboard_test_category: document.getElementById('bench-leaderboard-test-category')?.value || '',
-      leaderboard_score_category: document.getElementById('bench-leaderboard-category')?.value || '',
-      leaderboard_metric: helcyonBenchLeaderboardMetric
-    };
-    state.responses = state.responses || {};
-    state.response_meta = state.response_meta || {};
-    document.querySelectorAll('.bench-response-area').forEach(area => {
-      state.responses[area.dataset.responseKey] = area.value;
-    });
-    const fields = [...document.querySelectorAll('.bench-response-area')];
-    state.prompt_progress = {
-      completed_responses: fields.filter(field => field.value.trim()).length,
-      total_responses: fields.length
-    };
-    localStorage.setItem(BENCH_FORM_STATE_KEY, JSON.stringify(state));
-    queueBenchSessionPersist();
-    updateBenchRunProgress();
-    return state;
-  }
+  function saveBenchFormState() {}
 
   function restoreBenchFormState(state = readBenchFormState()) {
     document.getElementById('bench-model-a').value = state.model_a || '';
@@ -3835,18 +3848,23 @@
     return `${packId}:${testId}:${slot}`;
   }
 
-  function clearBenchResponseMetadata(keys) {
+  function currentBenchRunId(packId) {
     const state = readBenchFormState();
-    state.response_meta = state.response_meta || {};
-    keys.forEach(key => { delete state.response_meta[key]; });
-    localStorage.setItem(BENCH_FORM_STATE_KEY, JSON.stringify(state));
+    state.run_ids = state.run_ids || {};
+    if (!state.run_ids[packId]) {
+      state.run_ids[packId] = (crypto.randomUUID ? crypto.randomUUID() : `bench-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+      localStorage.setItem(BENCH_FORM_STATE_KEY, JSON.stringify(state));
+    }
+    return state.run_ids[packId];
   }
+
+  function clearBenchResponseMetadata(keys) {}
 
   function clearBenchResponse(area, key, slot) {
     area.value = '';
     clearBenchResponseMetadata([key]);
     saveBenchFormState();
-    persistBenchFormStateLocally();
+    persistBenchSessionState();
     setBenchStatus(`This Model ${slot} response was cleared.`, 'success');
   }
 
@@ -3855,7 +3873,7 @@
     areas.forEach(area => { area.value = ''; });
     clearBenchResponseMetadata(areas.map(area => area.dataset.responseKey));
     saveBenchFormState();
-    persistBenchFormStateLocally();
+    persistBenchSessionState();
     setBenchStatus(`Model ${slot} responses cleared.`, 'success');
   }
 
@@ -3865,32 +3883,30 @@
     clearBenchResponseMetadata(areas.map(area => area.dataset.responseKey));
     const state = readBenchFormState();
     delete state.last_result_file;
+    // A full clear starts the next run fresh: rotating the cleared packs' run
+    // ids stops new transfers colliding with (or inheriting) the old run's
+    // association keys.
+    state.run_ids = state.run_ids || {};
+    [...new Set(
+      areas.map(area => String(area.dataset.responseKey || '').split(':')[0]).filter(Boolean)
+    )].forEach(packId => { delete state.run_ids[packId]; });
     localStorage.setItem(BENCH_FORM_STATE_KEY, JSON.stringify(state));
     renderBenchCompletedResult(null);
     saveBenchFormState();
-    persistBenchFormStateLocally();
+    persistBenchSessionState();
     setBenchStatus('All benchmark responses and the completed result display were cleared.', 'success');
   }
 
-  function resetCurrentBenchRun() {
-    const pack = helcyonBenchActivePack;
-    if (!pack) {
-      setBenchStatus('Load a prompt pack before resetting its current run.', 'error');
-      return;
-    }
-    if (!window.confirm(`Reset the current ${pack.name} run? Unsaved responses for this pack will be cleared.`)) return;
-    const state = readBenchFormState();
-    state.responses = state.responses || {};
-    state.response_meta = state.response_meta || {};
-    const prefix = `${pack.id}:`;
-    Object.keys(state.responses).filter(key => key.startsWith(prefix)).forEach(key => delete state.responses[key]);
-    Object.keys(state.response_meta).filter(key => key.startsWith(prefix)).forEach(key => delete state.response_meta[key]);
-    localStorage.setItem(BENCH_FORM_STATE_KEY, JSON.stringify(state));
-    renderSelectedBenchPack();
-    setBenchStatus(`Reset the current ${pack.name} benchmark run.`, 'success');
-  }
+  function resetCurrentBenchRun() {}
 
   let helcyonBenchSavedSessions = [];
+
+  function setBenchSessionMessage(message, kind) {
+    const element = document.getElementById('bench-session-message');
+    if (!element) return;
+    element.textContent = message || '';
+    element.className = 'bench-pack-editor-message' + (kind ? ' ' + kind : '');
+  }
 
   async function refreshBenchSavedSessionsList(preferFilename) {
     try {
@@ -3924,11 +3940,88 @@
     }
   }
 
-  async function saveBenchSession() { showHwuiProModal("Helcyon-Bench", "Saving benchmark sessions is available in HWUI Pro."); return; }
 
-  async function loadSelectedBenchSession() { showHwuiProModal("Helcyon-Bench", "Loading benchmark sessions is available in HWUI Pro."); return; }
 
-  async function confirmBenchSessionDelete() { showHwuiProModal("Helcyon-Bench", "Deleting benchmark sessions is available in HWUI Pro."); return; }
+
+
+  async function saveBenchSession() { showHwuiProModal('Helcyon-Bench', 'Saving benchmark sessions is available in HWUI Pro.'); }
+
+  // Runs automatically once a judge run completes, so a set of captured test
+  // answers is never lost to a forgotten manual save, a browser reset, or the
+  // next autosave cycle overwriting the in-progress draft. Deliberately quiet
+  // on failure — judging has already succeeded and saved its own result file,
+  // so this reports into the Sessions panel rather than the main status banner
+  // and never interrupts or overwrites the "Benchmark complete" message.
+
+
+  function applyLoadedBenchSession(session) {
+    const packId = session.prompt_pack?.id || '';
+    const packExists = helcyonBenchPacks.some(pack => pack.id === packId);
+    if (packId && packExists) {
+      const targetPack = helcyonBenchPacks.find(pack => pack.id === packId);
+      const categorySelect = document.getElementById('bench-pack-category');
+      if (
+        targetPack
+        && [...categorySelect.options].some(option => option.value === (targetPack.category || 'Uncategorised'))
+      ) {
+        categorySelect.value = targetPack.category || 'Uncategorised';
+      }
+      filterBenchPackOptions();
+      const packSelect = document.getElementById('bench-pack-select');
+      if ([...packSelect.options].some(option => option.value === packId)) {
+        packSelect.value = packId;
+      }
+      loadSelectedBenchPack();
+    } else if (packId) {
+      setBenchSessionMessage(
+        `The original pack (${session.prompt_pack?.name || packId}) no longer exists. Responses were restored ` +
+        'against the currently loaded pack using matching prompt ids, where any match.',
+        ''
+      );
+    }
+    const activePackId = helcyonBenchActivePack ? helcyonBenchActivePack.id : packId;
+    const state = readBenchFormState();
+    state.responses = state.responses || {};
+    (session.items || []).forEach(item => {
+      if (item.response_a) state.responses[benchResponseKey(activePackId, item.test_id, 'A')] = item.response_a;
+      if (item.response_b) state.responses[benchResponseKey(activePackId, item.test_id, 'B')] = item.response_b;
+    });
+    localStorage.setItem(BENCH_FORM_STATE_KEY, JSON.stringify(state));
+    document.getElementById('bench-model-a').value = session.model_a || '';
+    document.getElementById('bench-model-b').value = session.model_b || '';
+    syncBenchExistingModelSelector('A');
+    syncBenchExistingModelSelector('B');
+    renderSelectedBenchPack();
+    saveBenchFormState();
+    persistBenchSessionState();
+  }
+
+  async function loadSelectedBenchSession() { showHwuiProModal('Helcyon-Bench', 'Loading benchmark sessions is available in HWUI Pro.'); }
+
+  let helcyonBenchSessionDeleteTarget = '';
+
+  function requestBenchSessionDelete() {
+    const filename = document.getElementById('bench-session-select')?.value;
+    if (!filename) {
+      setBenchSessionMessage('Select a saved session to delete first.', 'error');
+      return;
+    }
+    helcyonBenchSessionDeleteTarget = filename;
+    const session = helcyonBenchSavedSessions.find(item => item.filename === filename);
+    const label = document.getElementById('bench-session-delete-confirm-label');
+    if (label) {
+      const description = session ? `${session.model_a || 'Model A'} vs ${session.model_b || 'Model B'}` : filename;
+      label.textContent = `Permanently delete the saved session ${description} (${filename})? This cannot be undone.`;
+    }
+    document.getElementById('bench-session-delete-confirm').hidden = false;
+  }
+
+  function cancelBenchSessionDelete() {
+    helcyonBenchSessionDeleteTarget = '';
+    document.getElementById('bench-session-delete-confirm').hidden = true;
+  }
+
+  async function confirmBenchSessionDelete() { showHwuiProModal('Helcyon-Bench', 'Managing saved sessions is available in HWUI Pro.'); }
 
   function updateBenchRunProgress() {
     const fields = [...document.querySelectorAll('.bench-response-area')];
@@ -3936,11 +4029,48 @@
     const progress = document.getElementById('bench-run-progress');
     if (progress) progress.textContent = `${completed} / ${fields.length} responses`;
     const label = document.getElementById('bench-run-progress-label');
-    if (label) label.textContent = 'Response readiness';
+    if (label && !helcyonBenchJudgeJob) label.textContent = 'Response readiness';
     updateBenchJudgeAvailability();
   }
 
-  async function captureBenchResponse() { showHwuiProModal("Helcyon-Bench", "Capturing live chat responses is available in HWUI Pro."); return; }
+  function applyBenchCaptureState(button, statusElement, association, nextButton) {
+    const status = association?.status || association?.generation_status || 'not_sent';
+    const labels = {
+      not_sent: 'Not sent',
+      queued: 'Queued for chat',
+      loaded_into_chat: 'Loaded into chat',
+      checking: 'Checking exact response',
+      submitted: 'Submitted',
+      generating: 'Generating',
+      ready_to_capture: 'Ready to capture',
+      captured: 'Captured',
+      invalidated: 'Invalidated',
+      cancelled: 'Cancelled',
+      error: 'Error'
+    };
+    const resolvedChat = association?.resolved_chat_filename || association?.target_chat_filename || '';
+    const inactiveOriginalChat = Boolean(
+      resolvedChat && resolvedChat !== helcyonBenchTarget.chat
+    );
+    statusElement.textContent =
+      (labels[status] || status.replaceAll('_', ' ')) +
+      (inactiveOriginalChat ? ' · original chat inactive' : '');
+    statusElement.dataset.captureStatus = status;
+    button.disabled = status !== 'ready_to_capture';
+    button.textContent = status === 'captured'
+      ? 'Captured'
+      : 'Capture response';
+    button.title = association?.error || (
+      status === 'ready_to_capture'
+        ? 'Capture the exact completed assistant reply linked to this submitted turn'
+        : 'Capture becomes available after the exact linked assistant reply is saved as completed'
+    );
+    if (nextButton && status === 'captured') nextButton.hidden = false;
+  }
+
+  async function refreshBenchCaptureStates() {}
+
+  async function captureBenchResponse() { showHwuiProModal('Helcyon-Bench', 'Capturing live chat responses is available in HWUI Pro.'); }
 
   function advanceBenchPrompt(currentCard) {
     const cards = [...document.querySelectorAll('.bench-prompt-card')];
@@ -3955,18 +4085,65 @@
     next.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
-  async function refreshHelcyonBenchTarget() { showHwuiProModal("Helcyon-Bench", "Sending benchmark prompts to chat is available in HWUI Pro."); return; }
+  function configureBenchContinuation(button, pack, item, card) {
+    if (!button) return;
+    const meta = readBenchFormState().response_meta || {};
+    const captured = slot => String(meta[benchResponseKey(pack.id, item.test_id, slot)]?.origin || '').includes('capture');
+    const missingSlot = !captured('A') ? 'A' : !captured('B') ? 'B' : '';
+    button.hidden = false;
+    if (missingSlot) {
+      button.textContent = `Send to Model ${missingSlot}`;
+      button.onclick = () => sendBenchPrompt(pack, item, missingSlot);
+    } else {
+      button.textContent = 'Next prompt';
+      button.onclick = () => advanceBenchPrompt(card);
+    }
+  }
 
-  async function loadBenchJudgeSettings() { showHwuiProModal("Helcyon-Bench", "Automated judging is available in HWUI Pro."); return; }
-  async function changeBenchJudgeEndpoint() { showHwuiProModal("Helcyon-Bench", "Automated judging is available in HWUI Pro."); return; }
-  function saveBenchJudgeSelection() { showHwuiProModal("Helcyon-Bench", "Automated judging is available in HWUI Pro."); }
-  function toggleBenchJudgeApiKey() { showHwuiProModal("Helcyon-Bench", "Judge API key settings are available in HWUI Pro."); }
-  async function saveBenchJudgeApiKey() { showHwuiProModal("Helcyon-Bench", "Judge API key settings are available in HWUI Pro."); return; }
-  async function refreshBenchJudgeModels() { showHwuiProModal("Helcyon-Bench", "Automated judging is available in HWUI Pro."); return; }
-  async function testBenchJudgeConnection() { showHwuiProModal("Helcyon-Bench", "Automated judging is available in HWUI Pro."); return; }
+  async function resolveHelcyonBenchModel() {
+    try {
+      const state = await fetch('/cloud_api_enabled', { cache: 'no-store' }).then(response => response.json());
+      if (state.cloud_api_enabled && state.backend_mode === 'openai') {
+        const settings = await fetch('/get_openai_settings', { cache: 'no-store' }).then(response => response.json());
+        return settings.openai_model || '';
+      }
+      if (state.cloud_api_enabled && state.backend_mode === 'anthropic') {
+        const settings = await fetch('/get_anthropic_settings', { cache: 'no-store' }).then(response => response.json());
+        return settings.anthropic_model || '';
+      }
+      const local = await fetch('/get_model', { cache: 'no-store' }).then(response => response.json());
+      return local.model && local.model !== 'No model loaded' ? local.model : '';
+    } catch (error) {
+      return '';
+    }
+  }
+
+  async function refreshHelcyonBenchTarget() {
+    let chat = localStorage.getItem('currentChatFilename') || '';
+    if (chat) {
+      try {
+        const response = await fetch('/chats/load', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filename: chat })
+        });
+        if (!response.ok) chat = '';
+      } catch (error) {
+        chat = '';
+      }
+    }
+    const model = await resolveHelcyonBenchModel();
+    helcyonBenchTarget = { chat, model };
+    document.getElementById('bench-active-chat').textContent = chat || 'No active chat';
+    document.getElementById('bench-active-model').textContent = model || 'No active model';
+    document.getElementById('bench-target-help').textContent =
+      chat && model
+        ? 'Prompts will be placed into this exact chat input for editing and will never generate automatically.'
+        : 'Open Chat and select both a chat and model before sending a benchmark prompt.';
+    return helcyonBenchTarget;
+  }
 
   function populateSelect(select, options, firstLabel) {
-    if (!select) return;
     select.innerHTML = '';
     if (firstLabel) {
       const first = document.createElement('option');
@@ -3982,10 +4159,59 @@
     });
   }
 
+  function setBenchJudgeMessage(message, kind) {
+    const element = document.getElementById('bench-judge-message');
+    if (!element) return;
+    element.textContent = message || '';
+    element.className = kind || '';
+  }
+
+  function selectedBenchJudgeEndpoint() {}
+
+  function selectedBenchJudgeModel() {
+    return document.getElementById('bench-judge-model')?.value || '';
+  }
+
+  function renderBenchJudgeSettings(settings, preferredModel = '') {}
+
+  async function loadBenchJudgeSettings() { showHwuiProModal('Helcyon-Bench', 'Judge settings are available in HWUI Pro.'); }
+
+  async function changeBenchJudgeEndpoint() { showHwuiProModal('Helcyon-Bench', 'Judge settings are available in HWUI Pro.'); }
+
+  function saveBenchJudgeSelection() { showHwuiProModal('Helcyon-Bench', 'Judge settings are available in HWUI Pro.'); }
+
+  function toggleBenchJudgeApiKey() { showHwuiProModal('Helcyon-Bench', 'Judge settings are available in HWUI Pro.'); }
+
+  async function saveBenchJudgeApiKey() { showHwuiProModal('Helcyon-Bench', 'Judge settings are available in HWUI Pro.'); }
+
+  async function refreshBenchJudgeModels() { showHwuiProModal('Helcyon-Bench', 'Judge settings are available in HWUI Pro.'); }
+
+  async function testBenchJudgeConnection() { showHwuiProModal('Helcyon-Bench', 'Judge settings are available in HWUI Pro.'); }
+
   function updateBenchJudgeAvailability() {
-    document.querySelectorAll('[data-bench-judge-run]').forEach(button => {
-      button.disabled = false;
-      button.title = 'Automated judging is available in HWUI Pro';
+    const buttons = [...document.querySelectorAll('[data-bench-judge-run]')];
+    if (!buttons.length) return;
+    const fields = [...document.querySelectorAll('.bench-response-area')];
+    const complete = fields.length > 0 && fields.every(field => field.value.trim());
+    const namesReady =
+      Boolean(document.getElementById('bench-model-a')?.value.trim()) &&
+      Boolean(document.getElementById('bench-model-b')?.value.trim());
+    const judgeReady = Boolean(selectedBenchJudgeEndpoint() && selectedBenchJudgeModel());
+    const running = Boolean(
+      helcyonBenchJudgeJob &&
+      ['queued', 'running'].includes(helcyonBenchJudgeJob.status)
+    );
+    const disabled = !complete || !namesReady || !judgeReady || running;
+    const title = !namesReady
+      ? 'Enter both candidate model names'
+      : !complete
+        ? 'Complete every Model A and Model B response before judging'
+        : !judgeReady
+          ? 'Configure a judge endpoint and model'
+          : '';
+    buttons.forEach(button => {
+      button.disabled = disabled;
+      button.title = title;
     });
   }
 
@@ -4359,9 +4585,59 @@
     }
   }
 
-  async function startBenchJudgeRun() { showHwuiProModal("Helcyon-Bench", "Automated judging is available in HWUI Pro."); return; }
+  async function revealCompletedBenchResult(job) {
+    const state = readBenchFormState();
+    state.last_result_file = job.result_file || '';
+    state.selected_view = 'test';
+    localStorage.setItem(BENCH_FORM_STATE_KEY, JSON.stringify(state));
+    await persistBenchSessionState(state);
+    const payload = await loadBenchCompletedResult(job.result_file);
+    switchBenchView('test', document.querySelector('.bench-view-tab[onclick*="test"]'));
 
-  async function cancelBenchJudgeRun() { showHwuiProModal("Helcyon-Bench", "Automated judging is available in HWUI Pro."); return; }
+    const section = document.getElementById('bench-completed-results');
+    if (!payload || !section) return;
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+  }
+
+  async function startBenchJudgeRun() { showHwuiProModal('Helcyon-Bench', 'Automated judging is available in HWUI Pro.'); }
+
+  function renderBenchJudgingOverlay(job) {}
+
+  function renderBenchJudgeJob(job) {
+    helcyonBenchJudgeJob = job;
+    const running = ['queued', 'running'].includes(job.status);
+    renderBenchJudgingOverlay(job);
+    document.getElementById('bench-judge-cancel').hidden = !running;
+    document.getElementById('bench-run-progress-label').textContent =
+      running ? 'Judge progress' : 'Response readiness';
+    if (running) {
+      document.getElementById('bench-run-progress').textContent =
+        `${job.passes_completed || 0} / ${job.passes_total || 10} judge passes`;
+      setBenchStatus(job.message || 'Judging benchmark...', '');
+      setBenchRawResponse(null);
+    } else if (job.status === 'completed') {
+      setBenchStatus(
+        `Benchmark complete: ${job.canonical_winner}. Saved ${job.result_file}.`,
+        'success'
+      );
+      setBenchRawResponse(null);
+    } else if (job.status === 'cancelled') {
+      setBenchStatus(job.message || 'Judge run cancelled.', '');
+      setBenchRawResponse(null);
+    } else {
+      setBenchStatus(job.error || job.message || 'Judge run failed.', 'error');
+      setBenchRawResponse(job.raw_response);
+    }
+    updateBenchJudgeAvailability();
+  }
+
+
+
+  async function cancelBenchJudgeRun() { showHwuiProModal('Helcyon-Bench', 'Automated judging is available in HWUI Pro.'); }
 
   function filterBenchPackOptions() {
     const category = document.getElementById('bench-pack-category').value;
@@ -4635,126 +4911,11 @@
     }
   }
 
-  function renderSelectedBenchPack() {
-    const pack = helcyonBenchActivePack;
-    const list = document.getElementById('bench-prompt-list');
-    const description = document.getElementById('bench-pack-description');
-    if (!pack) {
-      description.textContent = '';
-      list.innerHTML = '<p class="bench-muted">No prompt pack selected.</p>';
-      return;
-    }
-    description.textContent = pack.description || '';
-    document.getElementById('bench-active-pack-title').textContent = `${pack.name} prompts`;
-    document.getElementById('bench-active-category').textContent = pack.category || 'Uncategorised';
-    document.getElementById('bench-active-pack').textContent = pack.name;
-    document.getElementById('bench-sidebar-category').textContent = `Category: ${pack.category || 'Uncategorised'}`;
-    list.innerHTML = '';
-    const state = readBenchFormState();
-    const responses = state.responses || {};
-    const responseMeta = state.response_meta || {};
-    const activePromptTestId = state.selected_pack === pack.id
-      ? state.active_prompt_test_id
-      : '';
-    pack.prompts.forEach((item, index) => {
-      const card = document.createElement('details');
-      card.className = 'bench-prompt-card';
-      card.dataset.testId = item.test_id;
-      card.open = activePromptTestId ? item.test_id === activePromptTestId : index === 0;
-      card.addEventListener('toggle', () => {
-        if (!card.open) return;
-        document.querySelectorAll('.bench-prompt-card[open]').forEach(other => {
-          if (other !== card) other.open = false;
-        });
-        const current = readBenchFormState();
-        current.active_prompt_test_id = item.test_id;
-        localStorage.setItem(BENCH_FORM_STATE_KEY, JSON.stringify(current));
-        saveBenchFormState();
-      });
-      const summary = document.createElement('summary');
-      const summaryCopy = document.createElement('span');
-      summaryCopy.innerHTML = `<b>Prompt ${index + 1}</b><strong></strong>`;
-      summaryCopy.querySelector('strong').textContent = item.title;
-      const status = document.createElement('small');
-      status.textContent = 'Two candidate responses';
-      summary.append(summaryCopy, status);
+  function renderSelectedBenchPack() {}
 
-      const body = document.createElement('div');
-      body.className = 'bench-prompt-body';
-      const promptLabel = document.createElement('span');
-      promptLabel.className = 'bench-kicker';
-      promptLabel.textContent = 'Test prompt';
-      const prompt = document.createElement('div');
-      prompt.className = 'bench-prompt-text';
-      prompt.textContent = item.prompt;
-      const responseGrid = document.createElement('div');
-      responseGrid.className = 'bench-response-grid';
-      ['A', 'B'].forEach(slot => {
-        const panel = document.createElement('section');
-        panel.className = `bench-response-panel candidate-${slot.toLowerCase()}`;
-        const heading = document.createElement('div');
-        heading.className = 'bench-response-heading';
-        const title = document.createElement('strong');
-        title.textContent = `Response ${slot}`;
-        heading.append(title);
-        const area = document.createElement('textarea');
-        const key = benchResponseKey(pack.id, item.test_id, slot);
-        area.className = `bench-response-area bench-response-${slot.toLowerCase()}`;
-        area.dataset.responseKey = key;
-        area.placeholder = `Paste Response ${slot} for this prompt...`;
-        area.value = responses[key] || '';
-        area.addEventListener('focus', () => {
-          const current = readBenchFormState();
-          current.last_focused_response_key = key;
-          current.current_candidate_slot = slot;
-          localStorage.setItem(BENCH_FORM_STATE_KEY, JSON.stringify(current));
-          queueBenchSessionPersist();
-        });
-        area.addEventListener('input', () => {
-          const current = readBenchFormState();
-          current.response_meta = current.response_meta || {};
-          const previous = current.response_meta[key];
-          current.response_meta[key] = {
-            ...(previous || {}),
-            origin: previous && previous.origin === 'captured' ? 'edited_capture' : 'manual',
-            edited_at: new Date().toISOString()
-          };
-          localStorage.setItem(BENCH_FORM_STATE_KEY, JSON.stringify(current));
-          saveBenchFormState();
-        });
-        const actions = document.createElement('div');
-        actions.className = 'bench-response-actions';
-        const send = document.createElement('button');
-        send.type = 'button';
-        send.className = 'bench-primary-btn';
-        send.textContent = `Send to Model ${slot}`;
-        send.title = `Send this prompt to the Model ${slot} chat`;
-        send.onclick = () => sendBenchPrompt(pack, item, slot);
-        const clear = document.createElement('button');
-        clear.type = 'button';
-        clear.className = 'bench-secondary-btn';
-        clear.textContent = 'Clear';
-        clear.title = `Clear only this Model ${slot} response`;
-        clear.onclick = () => clearBenchResponse(area, key, slot);
-        const next = document.createElement('button');
-        next.type = 'button';
-        next.className = 'bench-secondary-btn';
-        next.dataset.nextButton = 'true';
-        next.textContent = 'Next prompt';
-        next.hidden = false;
-        next.onclick = () => advanceBenchPrompt(card);
-        actions.append(send, clear, next);
-        panel.append(heading, area, actions);
-        responseGrid.appendChild(panel);
-      });
-      body.append(promptLabel, prompt, responseGrid);
-      card.append(summary, body);
-      list.appendChild(card);
-    });
-    updateBenchRunProgress();
-  }
 
-  async function sendBenchPrompt(pack, item, slot) { showHwuiProModal("Helcyon-Bench", "Sending benchmark prompts to chat is available in HWUI Pro."); return; }
+
+  async function sendBenchPrompt() { showHwuiProModal('Helcyon-Bench', 'Sending benchmark prompts to chat is available in HWUI Pro.'); }
 
   function renderBenchHistory() {
     const host = document.getElementById('bench-history-list');
@@ -4781,7 +4942,7 @@
       ])
     ];
     localStorage.setItem(BENCH_FORM_STATE_KEY, JSON.stringify(state));
-    persistBenchFormStateLocally(state);
+    persistBenchSessionState(state);
     renderBenchHistory();
     setBenchStatus('Sidebar comparison history cleared. Saved benchmark reports were preserved.', 'success');
   }
@@ -5382,7 +5543,7 @@
       const [packsPayload, resultsPayload, strengthPayload] = await Promise.all([
         fetch('/api/helcyon-bench/prompt-packs', { cache: 'no-store' }).then(response => response.json()),
         fetch('/api/helcyon-bench/results', { cache: 'no-store' }).then(response => response.json()),
-        fetch('/api/helcyon-bench/strength-map', { cache: 'no-store' }).then(response => response.json()),
+        fetch('/api/helcyon-bench/strength-map', { cache: 'no-store' }).then(response => response.json())
       ]);
       helcyonBenchPacks = packsPayload.prompt_packs || [];
       helcyonBenchResults = resultsPayload.results || [];
@@ -5428,6 +5589,60 @@
     switchConfigTab(requestedTab, button);
   });
 
+  // About Helcyon-WebUI: version, edition and status come from the backend (/api/app-info).
+  function _setAboutRow(id, value) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = value || '';
+    const label = document.getElementById(id + '-label');
+    if (label) label.style.display = value ? '' : 'none';
+    el.style.display = value ? '' : 'none';
+  }
+
+  function openAboutHwui() {
+    const overlay = document.getElementById('about-hwui-overlay');
+    if (!overlay) return;
+    overlay.classList.add('open');
+    overlay.setAttribute('aria-hidden', 'false');
+    const versionEl = document.getElementById('about-hwui-version');
+    versionEl.textContent = 'Loading…';
+    _setAboutRow('about-hwui-edition', '');
+    _setAboutRow('about-hwui-status', '');
+    const closeBtn = overlay.querySelector('.advanced-settings-close');
+    if (closeBtn) closeBtn.focus({ preventScroll: true });
+    fetch('/api/app-info', { cache: 'no-store' })
+      .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(info => {
+        versionEl.textContent = info.version ? 'v' + info.version : 'Unavailable';
+        _setAboutRow('about-hwui-edition', info.edition);
+        _setAboutRow('about-hwui-status', info.status);
+        const link = document.getElementById('about-hwui-link');
+        if (link && info.github_url) link.href = info.github_url;
+      })
+      .catch(() => { versionEl.textContent = 'Unavailable'; });
+  }
+
+  function closeAboutHwui() {
+    const overlay = document.getElementById('about-hwui-overlay');
+    if (!overlay || !overlay.classList.contains('open')) return;
+    overlay.classList.remove('open');
+    overlay.setAttribute('aria-hidden', 'true');
+    const trigger = document.getElementById('about-hwui-btn');
+    if (trigger) trigger.focus({ preventScroll: true });
+  }
+
+  document.addEventListener('pointerdown', function (e) {
+    const overlay = document.getElementById('about-hwui-overlay');
+    if (!overlay || !overlay.classList.contains('open')) return;
+    const modal = document.getElementById('about-hwui-modal');
+    const trigger = document.getElementById('about-hwui-btn');
+    if (modal && !modal.contains(e.target) && trigger && !trigger.contains(e.target)) closeAboutHwui();
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeAboutHwui();
+  });
+
   function openAdvancedSettings() {
     const samplingOverlay = document.getElementById('sampling-settings-overlay');
     if (samplingOverlay && samplingOverlay.classList.contains('open')) closeSamplingSettings();
@@ -5435,10 +5650,46 @@
     if (!overlay) return;
     overlay.classList.add('open');
     overlay.setAttribute('aria-hidden', 'false');
+    loadPromptMode();
     const modal = document.getElementById('advanced-settings-modal');
     if (modal) modal.scrollTop = 0;
     const closeBtn = overlay.querySelector('.advanced-settings-close');
     if (closeBtn) closeBtn.focus({ preventScroll: true });
+  }
+
+  function loadPromptMode() {
+    const select = document.getElementById('prompt-mode-select');
+    const status = document.getElementById('prompt-mode-status');
+    if (!select || select.dataset.loaded === '1') return;
+    fetch('/api/prompt_mode')
+      .then(response => response.json())
+      .then(data => {
+        select.value = data.mode || 'full';
+        select.dataset.loaded = '1';
+        if (status) status.textContent = 'Applies to the next normal text reply. Image turns and automatic events keep their normal prompt.';
+      })
+      .catch(error => {
+        if (status) status.textContent = 'Prompt mode could not be loaded: ' + error.message;
+      });
+  }
+
+  function setPromptMode(mode) {
+    const status = document.getElementById('prompt-mode-status');
+    if (status) status.textContent = 'Saving…';
+    fetch('/api/prompt_mode', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode })
+    })
+      .then(response => response.json())
+      .then(data => {
+        if (data.status !== 'ok') throw new Error(data.error || 'Save failed');
+        if (status) status.textContent = 'Saved. Applies to the next normal text reply.';
+      })
+      .catch(error => {
+        if (status) status.textContent = 'Could not save prompt mode: ' + error.message;
+        loadPromptMode();
+      });
   }
 
   function closeAdvancedSettings() {
@@ -6637,6 +6888,7 @@ document.getElementById('delete-char-btn').addEventListener('click', async funct
       document.getElementById('stop_sequences').value = Array.isArray(settings.stop_sequences)
         ? settings.stop_sequences.join('\n') : '';
       document.getElementById('auto-memory-enabled').checked = settings.auto_memory?.enabled === true;
+
       console.log('✅ Loaded sampling settings:', settings);
     } catch (err) {
       console.error("Failed to load settings:", err);
@@ -7214,11 +7466,10 @@ async function loadTTSEngine() {
     if (select && data.engine) {
       select.value = data.engine;
     }
-    const quantization = document.getElementById('qwentts-cpp-quantization');
-    if (quantization) quantization.value = data.qwentts_cpp_quantization || 'Q8_0';
     const qwenFastQuantization = document.getElementById('qwen-fast-talker-quantization');
     if (qwenFastQuantization) qwenFastQuantization.value = data.qwen_fast_talker_quantization || 'Q8_0';
     updateTTSEngineStatus(data.engine);
+    if (data.retired_engine) document.getElementById('tts-engine-status').textContent = 'The experimental Qwen 1.7B engine was removed. TTS is disabled until another engine is selected and saved.';
   } catch (err) {
     console.error('Failed to load TTS engine:', err);
   }
@@ -7235,11 +7486,8 @@ function updateTTSEngineStatus(engine) {
     kokoro: '🟢 Kokoro — lightweight, natural',
     none: '🔴 TTS disabled'
   };
-  labels['qwentts-cpp'] = 'Experimental qwentts.cpp — 1.7B Base GGUF voice cloning (restart launcher after switching)';
   labels['omnivoice'] = '🟢 OmniVoice — zero-shot voice cloning (restart launcher after switching)';
   statusEl.textContent = labels[engine] || engine;
-    const options = document.getElementById('qwentts-cpp-options');
-    if (options) options.style.display = engine === 'qwentts-cpp' ? 'block' : 'none';
     const qwenFastOptions = document.getElementById('qwen-fast-options');
     if (qwenFastOptions) qwenFastOptions.style.display = engine === 'qwen-fast' ? 'block' : 'none';
 }
@@ -7253,7 +7501,6 @@ async function saveTTSEngine() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         engine,
-        qwentts_cpp_quantization: document.getElementById('qwentts-cpp-quantization')?.value || 'Q8_0',
         qwen_fast_talker_quantization: document.getElementById('qwen-fast-talker-quantization')?.value || 'Q8_0'
       })
     });
@@ -7273,7 +7520,7 @@ async function saveTTSEngine() {
 // short URL is kept in localStorage. ⚠️ DO NOT go back to storing the image
 // as a base64 data URL in localStorage — large images blow the ~5MB quota,
 // setItem throws, and the wallpaper silently fails to save.
-function handleBgImageChange(input) { showHwuiProModal("Theme Editor", "Custom background images are available in HWUI Pro."); return; }
+function handleBgImageChange() { showHwuiProModal('Theme Editor', 'Custom backgrounds are available in HWUI Pro.'); }
 
 function applyBackground(dataUrl) {
   let tag = document.getElementById('hwui-bg-style');
@@ -7311,7 +7558,7 @@ function applyBackground(dataUrl) {
   }
 }
 
-function clearBackground() { showHwuiProModal("Theme Editor", "Editing theme backgrounds is available in HWUI Pro."); return; }
+function clearBackground() { showHwuiProModal('Theme Editor', 'Custom backgrounds are available in HWUI Pro.'); }
 
 function setBgMode(mode) {
   localStorage.setItem('hwui_bg_mode', mode);
@@ -7347,109 +7594,13 @@ function setBgMode(mode) {
 
 // --- THEME EDITOR ---
 
-const THEME_VARS = [
-  { group: 'Typography', vars: [
-    { key: '--app-font-family', label: 'App Font', type: 'font' },
-    { key: '--app-text-scale', label: 'Global Text Size', type: 'scale' },
-  ]},
-  { group: 'Secondary Text', vars: [
-    { key: '--text-muted',                 label: 'Muted Text' },
-    { key: '--text-dim',                   label: 'Dim Text' },
-    { key: '--theme-editor-heading-text',  label: 'Theme Editor Headings' },
-    { key: '--theme-preview-muted-text',   label: 'Preview Muted Text' },
-  ]},
-  { group: 'Top Bar', vars: [
-    { key: '--topbar-bg', label: 'Top Bar BG' },
-  ]},
-  { group: 'Settings Buttons', vars: [
-    { key: '--sampling-settings-btn-bg', label: 'Sampling Settings BG' },
-    { key: '--sampling-settings-btn-text', label: 'Sampling Settings Text' },
-    { key: '--advanced-settings-btn-bg', label: 'Advanced Settings BG' },
-    { key: '--advanced-settings-btn-text', label: 'Advanced Settings Text' },
-    { key: '--theme-colour-btn-bg', label: 'Theme Colour BG' },
-    { key: '--theme-colour-btn-text', label: 'Theme Colour Text' },
-    { key: '--background-image-btn-bg', label: 'Background Image BG' },
-    { key: '--background-image-btn-text', label: 'Background Image Text' },
-    { key: '--theme-editor-btn-bg', label: 'Open Theme Editor BG' },
-    { key: '--theme-editor-btn-text', label: 'Open Theme Editor Text' },
-  ]},
-  { group: 'Background & Container', vars: [
-    { key: '--main-bg',           label: 'Main BG' },
-    { key: '--container-bg',      label: 'Text Box BG' },
-    { key: '--chat-bg',           label: 'Chat Panel BG' },
-    { key: '--project-header-bg', label: 'Project Bar (top of chat)' },
-  ]},
-  { group: 'Config / Settings Boxes', vars: [
-    { key: '--config-box-bg',     label: 'Config Box BG' },
-    { key: '--config-box-border', label: 'Config Box Border' },
-    { key: '--field-bg',          label: 'Config Prompt Fields BG' },
-  ]},
-  { group: 'Benchmark', vars: [
-    { key: '--bench-bg',  label: 'Bench BG' },
-    { key: '--bench-box', label: 'Bench Box' },
-    { key: '--bench-text-box', label: 'Text Box' },
-  ]},
-  { group: 'Sidebar', vars: [
-    { key: '--sidebar-bg',                label: 'Sidebar BG' },
-    { key: '--sidebar-border',            label: 'Sidebar Border' },
-    { key: '--chat-item-bg',              label: 'Chat Item BG' },
-    { key: '--sidebar-button-hover',      label: 'Chat Item Hover' },
-    { key: '--new-chat-btn-bg',           label: 'New Chat Btn BG' },
-    { key: '--new-chat-btn-text',         label: 'New Chat Btn Text' },
-    { key: '--char-dropdown-bg',          label: 'Character Dropdown BG' },
-    { key: '--char-dropdown-border',      label: 'Character Dropdown Border' },
-    { key: '--sidebar-footer-btn-bg',     label: 'Footer Btn BG' },
-    { key: '--sidebar-footer-btn-border', label: 'Footer Btn Border' },
-  ]},
-  { group: 'Messages', vars: [
-      { key: '--user-msg-bg',    label: 'Your Msg BG' },
-      { key: '--user-msg-text',  label: 'Your Msg Text' },
-      { key: '--model-msg-bg',   label: 'AI Reply BG' },
-      { key: '--model-msg-text', label: 'AI Reply Text' },
-      { key: '--user-avatar-border',  label: 'User Avatar Border' },
-      { key: '--model-avatar-border', label: 'AI Avatar Border' },
-      { key: '--message-preview-bg', label: 'Preview Panel BG' },
-    { key: '--msg-timestamp-text', label: 'Message Timestamp' },
-    { key: '--msg-border',     label: 'Message Border' },
-    { key: '--hr-color',        label: 'Section Divider' },
-  ], preview: 'messages' },
-  { group: 'Input Box', vars: [
-    { key: '--input-bg',     label: 'Input BG' },
-    { key: '--input-border', label: 'Input Border' },
-  ]},
-  { group: 'Modals (popups)', vars: [
-    { key: '--modal-bg',               label: 'Modal Background' },
-    { key: '--modal-bg-hover',         label: 'Modal Row Hover' },
-    { key: '--modal-border',           label: 'Modal Border' },
-    { key: '--modal-text',             label: 'Modal Title Text' },
-    { key: '--memory-tab-active-bg',   label: 'Memory Active Tab' },
-    { key: '--memory-entry-bg',        label: 'Memory Card BG' },
-    { key: '--memory-entry-text',      label: 'Memory Card Text' },
-  ], preview: 'modal' },
-  { group: 'Modal Buttons', vars: [
-    { key: '--button-border-light', label: 'Save Btn Border' },
-    { key: '--button-border-dark',  label: 'Cancel Btn Border' },
-  ]},
-  { group: 'Project List (inside modal)', vars: [
-    { key: '--project-item-bg',     label: 'Project Row BG' },
-    { key: '--project-edit-workspace-bg', label: 'Project Edit Workspace BG' },
-    { key: '--project-edit-bg',     label: 'Project Edit Form BG' },
-    { key: '--project-item-hover',  label: 'Project Row Hover' },
-    { key: '--project-item-border', label: 'Project Row Border' },
-  ], preview: 'project' },
-  { group: 'Icon Buttons (Edit / Delete)', vars: [
-    { key: '--icon-button-bg',    label: 'Icon Btn BG' },
-    { key: '--icon-button-hover', label: 'Icon Btn Hover' },
-  ]},
-];
-
 let originalTheme = {};
 let themePresets = {};
 
 const FALLBACK_FONT_NAMES = [
   'Segoe UI', 'Arial', 'Calibri', 'Cambria', 'Candara', 'Cascadia Code',
   'Cascadia Mono', 'Consolas', 'Courier New', 'Georgia', 'Inter', 'Tahoma',
-  'Times New Roman', 'Trebuchet MS', 'Verdana'
+  'Times New Roman', 'Trebuchet MS', 'Verdana', 'Google Sans Flex'
 ];
 const FONT_FAVOURITES_KEY = 'hwui_favourite_fonts';
 
@@ -7500,6 +7651,23 @@ async function toggleFontFavourite(select, button) {
   saveFavouriteFonts(next);
   await populateFontDropdown(select, select.value);
   updateFontFavouriteButton(button, primaryFontFromStack(select.value));
+}
+
+function collectThemeUpdates() {
+  const updates = {};
+  for (const section of THEME_SECTIONS) {
+    for (const v of section.vars) {
+      const val = getComputedStyle(document.documentElement).getPropertyValue(v.key).trim();
+      if (val) updates[v.key] = val;
+    }
+  }
+  document.querySelectorAll('.cp-swatch-btn').forEach(inp => {
+    if (!updates[inp.dataset.var]) updates[inp.dataset.var] = inp.dataset.hex;
+  });
+  document.querySelectorAll('.theme-font-select').forEach(sel => {
+    if (sel.dataset.var && sel.value) updates[sel.dataset.var] = sel.value;
+  });
+  return updates;
 }
 
 async function getAvailableFontNames() {
@@ -7594,13 +7762,13 @@ function refreshPresetDropdown() {
   if (current && themePresets[current]) sel.value = current;
 }
 
-async function loadPreset() { showHwuiProModal("Theme Editor", "Applying custom theme presets is available in HWUI Pro."); return; }
+async function loadPreset() { showHwuiProModal('Theme Editor', 'Custom theme presets are available in HWUI Pro.'); }
 
-async function updatePreset() { showHwuiProModal("Theme Editor", "Updating theme presets is available in HWUI Pro."); return; }
+async function updatePreset() { showHwuiProModal('Theme Editor', 'Custom theme presets are available in HWUI Pro.'); }
 
-async function saveAsPreset() { showHwuiProModal("Theme Editor", "Saving theme presets is available in HWUI Pro."); return; }
+async function saveAsPreset() { showHwuiProModal('Theme Editor', 'Custom theme presets are available in HWUI Pro.'); }
 
-async function deletePreset() { showHwuiProModal("Theme Editor", "Deleting theme presets is available in HWUI Pro."); return; }
+async function deletePreset() { showHwuiProModal('Theme Editor', 'Custom theme presets are available in HWUI Pro.'); }
 
 function renderThemeEditor(data) {
   renderThemeModal(data);
@@ -7755,16 +7923,18 @@ function hwuiPrompt(message, defaultValue = '', opts = {}) {
   });
 }
 
-async function saveTheme() { showHwuiProModal("Theme Editor", "Editing theme colours is available in HWUI Pro."); return; }
+async function saveTheme() { showHwuiProModal('Theme Editor', 'Editing themes is available in HWUI Pro.'); }
 
 async function resetTheme() {
   if (!await hwuiConfirm('Reset all colours to the last saved values?')) return;
   renderThemeEditor(originalTheme);
   // Revert live preview
-  for (const group of THEME_VARS) {
-    for (const v of group.vars) {
-      if (originalTheme[v.key]) {
-        document.documentElement.style.setProperty(v.key, originalTheme[v.key]);
+  for (const section of THEME_SECTIONS) {
+    for (const variable of section.vars) {
+      if (Object.prototype.hasOwnProperty.call(originalTheme, variable.key) && originalTheme[variable.key] !== '') {
+        document.documentElement.style.setProperty(variable.key, originalTheme[variable.key]);
+      } else {
+        document.documentElement.style.removeProperty(variable.key);
       }
     }
   }
@@ -7830,6 +8000,7 @@ async function loadLlamaConfig() {
     document.getElementById('llama-exe').value = data.exe || '';
     document.getElementById('llama-models-dir').value = data.models_dir || '';
     document.getElementById('llama-mmproj-path').value = data.mmproj_path || '';
+    loadMmprojBindings(data);
     document.getElementById('comfyui-host').value = data.comfyui_host || '127.0.0.1';
     document.getElementById('comfyui-port').value = data.comfyui_port || 8188;
     document.getElementById('comfyui-workflow-path').value = data.comfyui_workflow_path || '';
@@ -8701,12 +8872,11 @@ async function saveGlobalPostHistory() {
     hexInput.value = hex;
     if (cpVarName) {
       document.documentElement.style.setProperty(cpVarName, hex);
-      // Update the trigger swatch div so save/preset capture the new value
-      const triggerEl = document.querySelector(`.cp-swatch-btn[data-var="${cpVarName}"]`);
-      if (triggerEl) {
+      // The same theme variable can appear in more than one preview section.
+      document.querySelectorAll(`.cp-swatch-btn[data-var="${cpVarName}"]`).forEach(triggerEl => {
         triggerEl.style.background = hex;
         triggerEl.dataset.hex = hex;
-      }
+      });
     }
   }
 
@@ -8894,6 +9064,11 @@ async function switchThemeFile(name) {
       body: JSON.stringify({ name })
     });
     _activeThemeName = name;
+    // Discard live picker overrides so the selected saved theme supplies all
+    // values, including root fallbacks for keys absent from older theme files.
+    for (const section of THEME_SECTIONS) {
+      for (const variable of section.vars) document.documentElement.style.removeProperty(variable.key);
+    }
     // Swap the loaded stylesheet
     const existing = document.getElementById('active-theme-link');
     if (existing) existing.href = '/theme-files/' + name + '.css?v=' + Date.now();
@@ -8911,9 +9086,9 @@ async function switchThemeFile(name) {
   } catch(e) { hwuiToast('Failed to switch theme: ' + e, 'error'); }
 }
 
-async function newThemeFile() { showHwuiProModal("Theme Editor", "Creating themes is available in HWUI Pro."); return; }
+async function newThemeFile() { showHwuiProModal('Theme Editor', 'Creating themes is available in HWUI Pro.'); }
 
-async function deleteThemeFile() { showHwuiProModal("Theme Editor", "Deleting themes is available in HWUI Pro."); return; }
+async function deleteThemeFile() { showHwuiProModal('Theme Editor', 'Deleting themes is available in HWUI Pro.'); }
 
 function openThemeModal() {
   loadThemeFileList();
@@ -9012,20 +9187,35 @@ const THEME_SECTIONS = [
     title: 'Background & Chat Container',
     vars: [
       { key: '--main-bg',           label: 'Main BG' },
-      { key: '--container-bg',      label: 'Text Box BG' },
+      { key: '--container-bg',      label: 'Character Header Box BG' },
+      { key: '--character-bar-border', label: 'Character Header Box Border' },
       { key: '--chat-bg',           label: 'Chat Panel BG' },
       { key: '--project-header-bg', label: 'Project Bar' },
     ],
     preview: (el) => {
       el.innerHTML = `
-        <div style="border-radius:6px; overflow:hidden; border:1px solid #222; background:var(--main-bg); padding:10px;">
-          <div style="background:var(--project-header-bg); border-radius:6px 6px 0 0; padding:8px 14px; font-size:13px; color:#ccc; display:flex; align-items:center; gap:8px;">
-            <span>📁</span><span style="font-weight:600;">General</span>
+        <div style="border-radius:6px; overflow:hidden; border:1px solid #222; background:var(--main-bg); padding:12px; color:#ddd;">
+          <div style="font-size:10px; text-transform:uppercase; letter-spacing:.6px; color:var(--theme-preview-muted-text); margin:0 0 8px;">Character header</div>
+          <div data-theme-key="--container-bg --character-bar-border" style="display:flex; align-items:center; gap:12px; background:var(--container-bg); border:1px solid var(--character-bar-border); border-radius:10px; padding:10px 12px;">
+            <div style="width:48px; height:62px; flex:0 0 auto; display:flex; align-items:center; justify-content:center; text-align:center; border:1px solid #596575; border-radius:6px; background:linear-gradient(145deg,#33404f,#1b2530); color:#b9c7d6; font-size:9px; line-height:1.2;">Character<br>image</div>
+            <div style="flex:1; min-width:0;">
+              <div style="font-size:15px; font-weight:700; color:#f2f2f2;">GPT-6.1 Sol</div>
+              <div style="margin-top:3px; color:#c2c8d0; font-size:11px; font-style:italic;">Good company, a mind of my own, and very little respect for pompous nonsense.</div>
+              <div style="margin-top:7px; display:inline-block; border:1px solid var(--modal-border); border-radius:999px; padding:3px 8px; color:var(--modal-text); font-size:10px;">✦ Character's thoughts</div>
+            </div>
+            <div style="flex:0 0 112px; display:flex; flex-direction:column; gap:5px;">
+              <span style="font-size:8px; letter-spacing:.5px; color:var(--theme-preview-muted-text);">CHARACTER</span>
+              <div style="background:var(--char-dropdown-bg); border:1px solid var(--char-dropdown-border); border-radius:5px; padding:4px 6px; color:#eee; font-size:10px;">GPT-6.1 Sol　⌄</div>
+              <span style="font-size:8px; letter-spacing:.5px; color:var(--theme-preview-muted-text);">VOICE</span>
+              <div style="background:var(--char-dropdown-bg); border:1px solid var(--char-dropdown-border); border-radius:5px; padding:4px 6px; color:#eee; font-size:10px;">Sol-advanced-3　⌄</div>
+            </div>
           </div>
-          <div style="background:var(--chat-bg); border-radius:0 0 6px 6px; padding:12px; min-height:48px;">
+          <div style="background:var(--project-header-bg); border-radius:6px; margin-top:10px; padding:6px 9px; font-size:10px; color:#ccc; display:flex; align-items:center; gap:7px;">
+            <span>📁</span><span style="font-weight:600;">General project bar</span>
+          </div>
+          <div style="background:var(--chat-bg); border-radius:6px; margin-top:8px; padding:10px; min-height:36px;">
             <span style="font-size:11px; color:var(--theme-preview-muted-text);">← Chat messages appear here</span>
           </div>
-          <div style="background:var(--container-bg); border-radius:8px; margin-top:8px; padding:6px 10px; font-size:11px; color:var(--theme-preview-muted-text);">Text box</div>
         </div>`;
     }
   },
@@ -9059,6 +9249,8 @@ const THEME_SECTIONS = [
       { key: '--bench-bg', label: 'Bench BG' },
       { key: '--bench-box', label: 'Bench Box' },
       { key: '--bench-text-box', label: 'Text Box' },
+      { key: '--icon-button-bg', label: 'Bench Button Background' },
+      { key: '--icon-button-hover', label: 'Bench Button Hover' },
     ],
     preview: (el) => {
       el.innerHTML = `
@@ -9067,6 +9259,7 @@ const THEME_SECTIONS = [
           <div style="background:var(--bench-box); border:1px solid var(--field-border); border-radius:6px; padding:12px; color:#ddd; font-size:12px;">
             Benchmark section box
             <div style="background:var(--bench-text-box); border:1px solid var(--field-border); border-radius:5px; padding:9px; margin-top:8px;">Response text box</div>
+            <div style="display:flex;gap:6px;margin-top:8px;"><button style="background:var(--icon-button-bg);">Bench control</button><button style="background:var(--icon-button-hover);">Hover</button></div>
           </div>
         </div>`;
     }
@@ -9149,8 +9342,18 @@ const THEME_SECTIONS = [
     ],
     preview: (el) => {
       el.innerHTML = `
-        <div style="background:var(--input-bg); border:1px solid var(--input-border); border-radius:8px; padding:10px 14px; font-size:13px; color:var(--text-dim); min-height:42px;">
+        <div data-theme-key="--input-bg --input-border" style="background:var(--input-bg); border:1px solid var(--input-border); border-radius:8px; padding:10px 14px; font-size:13px; color:var(--text-dim); min-height:42px;">
           Type a message... &nbsp;<span style="opacity:0.4">← Main chat bar only</span>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:12px; margin-top:12px;">
+          <div style="flex:1 1 140px; min-width:0;">
+            <div style="font-size:11px; color:var(--text-muted); margin-bottom:5px;">Form field</div>
+            <div data-theme-key="--field-border" style="background:var(--field-bg); border:1px solid var(--field-border); border-radius:4px; padding:8px 10px; font-size:13px; color:var(--text-dim);">Not focused</div>
+          </div>
+          <div style="flex:1 1 140px; min-width:0;">
+            <div style="font-size:11px; color:var(--text-muted); margin-bottom:5px;">Form field focused</div>
+            <div data-theme-key="--field-border-focus" style="background:var(--field-bg); border:1px solid var(--field-border-focus); border-radius:4px; padding:8px 10px; font-size:13px; color:var(--text-dim);">Focused</div>
+          </div>
         </div>`;
     }
   },
@@ -9192,51 +9395,113 @@ const THEME_SECTIONS = [
   },
 
   {
-    title: 'Project List',
+    title: 'Project Management',
     vars: [
-      { key: '--project-header-bg',  label: 'Header BG' },
-      { key: '--project-item-bg',    label: 'Project Row BG' },
-      { key: '--project-edit-workspace-bg', label: 'Edit Workspace BG' },
-      { key: '--project-edit-bg',    label: 'Edit Form BG' },
-      { key: '--project-item-hover', label: 'Project Row Hover' },
-      { key: '--icon-button-bg',     label: 'Icon Btn BG' },
-      { key: '--icon-button-hover',  label: 'Icon Btn Hover' },
+      { key: '--container-bg', label: 'Modal Container Background', group: 'Toolbar & Modal', views: ['grid', 'edit'] },
+      { key: '--modal-bg', label: 'Modal Background', group: 'Toolbar & Modal', views: ['grid', 'edit'] },
+      { key: '--modal-border', label: 'Modal Border', group: 'Toolbar & Modal', views: ['grid', 'edit'] },
+      { key: '--modal-text', label: 'Modal Text', group: 'Toolbar & Modal', views: ['grid', 'edit'] },
+      { key: '--project-card-bg', label: 'Project Card Background', group: 'Project Cards', views: ['grid'] },
+      { key: '--config-box-border', label: 'Project Card Border', group: 'Project Cards', views: ['grid'] },
+      { key: '--field-bg', label: 'Edit Form Field Background', group: 'Toolbar & Modal', views: ['edit'] },
+      { key: '--field-border', label: 'Edit Form Field Border', group: 'Toolbar & Modal', views: ['edit'] },
+      { key: '--button-border-light', label: 'Primary / Save Button Border', group: 'Toolbar & Modal', views: ['grid', 'edit'] },
+      { key: '--button-border-dark', label: 'Secondary / Cancel Button Border', group: 'Toolbar & Modal', views: ['grid', 'edit'] },
+      { key: '--memory-tab-active-bg', label: 'Save / Active Button Background', group: 'Toolbar & Modal', views: ['edit'] },
+      { key: '--project-modal-header-border', label: 'Modal Header Divider', group: 'Toolbar & Modal', views: ['grid'] },
+      { key: '--project-toolbar-bg', label: 'Active / Create Toolbar Background', group: 'Toolbar & Modal', views: ['grid'] },
+      { key: '--project-toolbar-border', label: 'Toolbar Bottom Border', group: 'Toolbar & Modal', views: ['grid'] },
+      { key: '--project-create-input-bg', label: 'Create Name Field Background', group: 'Toolbar & Modal', views: ['grid'] },
+      { key: '--project-create-input-border', label: 'Create Name Field Border', group: 'Toolbar & Modal', views: ['grid'] },
+      { key: '--project-create-button-bg', label: 'Create Project Button', group: 'Toolbar & Modal', views: ['grid'] },
+      { key: '--project-create-button-border', label: 'Create Project Button Border', group: 'Toolbar & Modal', views: ['grid'] },
+      { key: '--project-create-button-hover', label: 'Create Project Button Hover', group: 'Toolbar & Modal', views: ['grid'] },
+      { key: '--project-grid-bg', label: 'Project Grid Background', group: 'Project Cards', views: ['grid'] },
+
+      { key: '--project-item-bg', label: 'Document Row Background', group: 'Edit Project', views: ['edit'] },
+      { key: '--project-item-hover', label: 'Project Card Hover', group: 'Project Cards', views: ['grid'] },
+      { key: '--project-card-hover-border', label: 'Project Card Hover Border', group: 'Project Cards', views: ['grid'] },
+      { key: '--project-item-border', label: 'Project Card Border Fallback', group: 'Project Cards', views: ['grid'] },
+      { key: '--project-card-action-bg', label: 'Card Action Button Background', group: 'Project Cards', views: ['grid'] },
+      { key: '--project-card-action-border', label: 'Card Action Button Border', group: 'Project Cards', views: ['grid'] },
+      { key: '--project-card-action-hover', label: 'Card Action Button Hover', group: 'Project Cards', views: ['grid'] },
+      { key: '--project-card-action-hover-border', label: 'Card Action Button Hover Border', group: 'Project Cards', views: ['grid'] },
+      { key: '--project-grid-divider', label: 'Project Group / Global Row Divider', group: 'Grouped Projects', views: ['grid'] },
+      { key: '--project-assign-border', label: 'Card Group Assignment Button Border', group: 'Grouped Projects', views: ['grid'] },
+      { key: '--project-assign-hover-border', label: 'Card Group Assignment Hover Border', group: 'Grouped Projects', views: ['grid'] },
+      { key: '--project-group-menu-bg', label: 'Project Group Menu Background', group: 'Grouped Projects', views: ['grid'] },
+      { key: '--project-group-menu-border', label: 'Project Group Menu Border', group: 'Grouped Projects', views: ['grid'] },
+      { key: '--project-group-menu-hover', label: 'Project Group Menu Hover', group: 'Grouped Projects', views: ['grid'] },
+      { key: '--project-footer-bg', label: 'Modal Footer Background', group: 'Toolbar & Modal', views: ['grid', 'edit'] },
+      { key: '--project-footer-border', label: 'Modal Footer Top Border', group: 'Toolbar & Modal', views: ['grid', 'edit'] },
+      { key: '--project-footer-button-bg', label: 'Modal Footer Button Background', group: 'Toolbar & Modal', views: ['grid', 'edit'] },
+      { key: '--project-edit-workspace-bg', label: 'Edit Workspace Background', group: 'Toolbar & Modal', views: ['edit'] },
+      { key: '--project-edit-bg', label: 'Edit Form Background', group: 'Toolbar & Modal', views: ['edit'] },
+      { key: '--project-edit-back-border', label: 'Edit Back Button Border', group: 'Toolbar & Modal', views: ['edit'] },
+      { key: '--project-edit-back-hover-border', label: 'Edit Back Button Hover Border', group: 'Toolbar & Modal', views: ['edit'] },
+      { key: '--project-edit-close-hover', label: 'Edit Close Button Hover', group: 'Toolbar & Modal', views: ['edit'] },
+      { key: '--project-edit-cancel-bg', label: 'Edit Cancel Button', group: 'Toolbar & Modal', views: ['edit'] },
+      { key: '--project-edit-cancel-hover', label: 'Edit Cancel Button Hover', group: 'Toolbar & Modal', views: ['edit'] },
+      { key: '--project-edit-divider', label: 'Edit Form Section Divider', group: 'Toolbar & Modal', views: ['edit'] },
+      { key: '--project-edit-toggle-bg', label: 'Settings Toggle Panel Background', group: 'Toolbar & Modal', views: ['edit'] },
+      { key: '--project-edit-toggle-border', label: 'Settings Toggle Panel Border', group: 'Toolbar & Modal', views: ['edit'] },
+      { key: '--project-edit-toggle-button-bg', label: 'Settings Toggle Button', group: 'Toolbar & Modal', views: ['edit'] },
+      { key: '--project-edit-toggle-button-border', label: 'Settings Toggle Button Border', group: 'Toolbar & Modal', views: ['edit'] },
+      { key: '--project-document-button-bg', label: 'Document Action Button', group: 'Toolbar & Modal', views: ['edit'] },
+      { key: '--project-document-button-border', label: 'Document Action Button Border', group: 'Toolbar & Modal', views: ['edit'] },
+      { key: '--project-document-button-hover', label: 'Document Action Button Hover', group: 'Toolbar & Modal', views: ['edit'] },
+      { key: '--project-document-border', label: 'Document Row Border', group: 'Toolbar & Modal', views: ['edit'] },
+      { key: '--project-document-delete-border', label: 'Document Delete Button Border', group: 'Toolbar & Modal', views: ['edit'] },
+      { key: '--project-document-delete-hover', label: 'Document Delete Button Hover', group: 'Toolbar & Modal', views: ['edit'] },
     ],
     preview: (el) => {
       el.innerHTML = `
-        <div style="background:var(--container-bg); border:1px solid var(--modal-border); border-radius:8px; overflow:hidden; max-width:100%;">
-          <div style="padding:14px 18px; border-bottom:1px solid var(--modal-border);">
-            <span style="font-size:15px; font-weight:700; color:var(--modal-text);">Project Management</span>
-          </div>
-          <div style="padding:10px 14px; display:flex; flex-direction:column; gap:6px;">
-            <div style="background:var(--project-header-bg); border-radius:4px; padding:5px 10px; font-size:10px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.6px;">Your Projects</div>
-            <div style="background:var(--config-box-bg); border:1px solid var(--config-box-border); border-radius:5px; padding:8px 12px; display:flex; justify-content:space-between; align-items:center;">
-              <span style="font-size:13px; color:#ddd;">Neutral folder card</span>
-              <div style="display:flex; gap:4px;">
-                <div style="width:22px; height:22px; background:var(--icon-button-bg); border-radius:3px;"></div>
-                <div style="width:22px; height:22px; background:var(--icon-button-bg); border-radius:3px;"></div>
-              </div>
+        <div style="display:flex;gap:6px;margin-bottom:8px;" aria-label="Project preview state">
+          <button type="button" data-project-view="grid" aria-pressed="true">Project cards</button>
+          <button type="button" data-project-view="edit" aria-pressed="false">Edit project</button>
+        </div>
+        <div data-theme-key="--container-bg --modal-bg --modal-border" style="background:var(--container-bg,var(--modal-bg,#161A1F));border:1px solid var(--modal-border);border-radius:8px;overflow:hidden;">
+          <div data-theme-key="--project-modal-header-border" style="padding:8px 16px;border-bottom:1px solid var(--project-modal-header-border,#333);display:flex;justify-content:space-between;color:#fff;font-weight:700;">Project Management <span aria-hidden="true">×</span></div>
+          <div data-project-state="grid" style="display:flex;flex-direction:column;">
+            <div data-theme-key="--project-toolbar-bg --project-toolbar-border" style="padding:6px 12px;background:var(--project-toolbar-bg,transparent);border-bottom:1px solid var(--project-toolbar-border,#2a2a2a);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;color:#aaa;">
+              <span>Active: <strong style="color:#6a9fb5;">Example project</strong></span>
+              <span style="display:flex;gap:6px;"><span data-theme-key="--project-create-input-bg --project-create-input-border" style="background:var(--project-create-input-bg,#111);border:1px solid var(--project-create-input-border,#333);border-radius:4px;padding:5px 8px;color:#aaa;">New project name…</span><span data-theme-key="--project-create-button-bg --project-create-button-border" style="background:var(--project-create-button-bg,#1a3a2a);border:1px solid var(--project-create-button-border,#2a6a4a);border-radius:4px;padding:5px 8px;color:#6f6;">＋ Create Project</span><span data-theme-key="--project-create-button-hover" style="background:var(--project-create-button-hover,#1f4a32);padding:5px 8px;border-radius:4px;">Hover</span></span>
             </div>
-            <div style="background:var(--project-item-hover); border:1px solid var(--project-item-border); border-radius:5px; padding:8px 12px; display:flex; justify-content:space-between; align-items:center;">
-              <span style="font-size:13px; color:#ddd;">Health ← hover state</span>
-              <div style="display:flex; gap:4px;">
-                <div style="width:22px; height:22px; background:var(--icon-button-hover); border-radius:3px;"></div>
-                <div style="width:22px; height:22px; background:var(--icon-button-hover); border-radius:3px;"></div>
-              </div>
-            </div>
-            <div style="background:var(--project-edit-workspace-bg, var(--modal-bg)); border-radius:5px; padding:10px;">
-              <div style="background:var(--project-edit-bg); border-radius:5px; padding:12px; display:flex; flex-direction:column; gap:8px;">
-                <div style="font-size:10px; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.6px;">Project edit form</div>
-                <div style="background:var(--field-bg); border:1px solid var(--field-border); border-radius:4px; padding:7px 9px; color:#ddd; font-size:12px;">Law of Assumption</div>
-                <div style="background:var(--field-bg); border:1px solid var(--field-border); border-radius:4px; padding:7px 9px; color:var(--text-muted); font-size:12px; min-height:32px;">Instructions...</div>
-              </div>
+            <div data-theme-key="--project-grid-bg" style="background:var(--project-grid-bg,var(--container-bg,var(--modal-bg,#161A1F)));padding:16px 18px;display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;">
+              <div data-theme-key="--project-card-bg --config-box-border --project-item-border" style="background:var(--project-card-bg,#242424);border:1px solid var(--config-box-border,var(--project-item-border));border-radius:8px;padding:12px 10px 8px;min-height:80px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;color:#ddd;font-size:13px;"><strong>Example project</strong><div style="display:flex;gap:5px;"><span data-theme-key="--project-card-action-bg --project-card-action-border" style="flex:1;background:var(--project-card-action-bg,rgba(255,255,255,.04));border:1px solid var(--project-card-action-border,#333);border-radius:4px;text-align:center;">📂</span><span style="flex:1;background:var(--project-card-action-bg,rgba(255,255,255,.04));border:1px solid var(--project-card-action-border,#333);border-radius:4px;text-align:center;">✏️</span><span style="flex:1;background:var(--project-card-action-bg,rgba(255,255,255,.04));border:1px solid var(--project-card-action-border,#333);border-radius:4px;text-align:center;">❌</span></div></div>
+              <div data-theme-key="--project-item-hover --project-card-hover-border" style="background:var(--project-item-hover);border:1px solid var(--project-card-hover-border,#555);border-radius:8px;padding:12px 10px 8px;min-height:80px;display:flex;flex-direction:column;justify-content:space-between;gap:8px;color:#ddd;font-size:13px;"><strong>Another project</strong><div style="display:flex;gap:5px;"><span data-theme-key="--project-card-action-hover --project-card-action-hover-border" style="flex:1;background:var(--project-card-action-hover,rgba(255,255,255,.10));border:1px solid var(--project-card-action-hover-border,#555);border-radius:4px;text-align:center;">📂　✏️　❌</span></div></div>
+              <div data-theme-key="--project-grid-divider" style="grid-column:1/-1;border-top:1px solid var(--project-grid-divider,#2a2a2a);padding-top:6px;color:#aaa;">GROUPED PROJECTS</div>
+              <div data-theme-key="--project-assign-border --project-assign-hover-border" style="background:transparent;border:1px solid var(--project-assign-border,#333);padding:2px 5px;border-radius:3px;color:#666;">Assign to group　<span style="display:inline-block;border:1px solid var(--project-assign-hover-border,#555);">hover</span></div>
+              <div data-theme-key="--project-group-menu-bg --project-group-menu-border" style="background:var(--project-group-menu-bg,#1a1a1a);border:1px solid var(--project-group-menu-border,#444);border-radius:5px;padding:6px 12px;color:#ccc;">Group options</div><div data-theme-key="--project-group-menu-hover" style="background:var(--project-group-menu-hover,#2a2a2a);padding:6px 12px;color:#fff;">Hovered group option</div>
             </div>
           </div>
-        </div>`;
+          <div data-project-state="edit" hidden style="padding:20px;display:none;">
+            <div data-theme-key="--project-edit-workspace-bg" style="background:var(--project-edit-workspace-bg,var(--container-bg,var(--modal-bg)));max-width:680px;margin:auto;padding:18px;">
+              <div style="display:flex;align-items:center;gap:10px;color:#ddd;margin-bottom:18px;"><span data-theme-key="--project-edit-back-border" style="border:1px solid var(--project-edit-back-border,#333);padding:4px 10px;border-radius:4px;">← Back</span><span data-theme-key="--project-edit-back-hover-border" style="border:1px solid var(--project-edit-back-hover-border,#555);padding:4px 10px;border-radius:4px;">Back hover</span><strong style="flex:1;">Example project</strong><span data-theme-key="--project-edit-close-hover" style="background:var(--project-edit-close-hover,rgba(255,255,255,.08));padding:2px 6px;border-radius:4px;">✕</span></div>
+              <div data-theme-key="--project-edit-bg" style="background:var(--project-edit-bg);border-radius:8px;padding:20px;display:flex;flex-direction:column;gap:10px;font-size:12px;color:#aaa;">
+                <label>Project Name</label><div data-theme-key="--field-bg --field-border" style="background:var(--field-bg);border:1px solid var(--field-border);border-radius:4px;padding:8px;">Example project</div>
+                <label>Instructions</label><div style="background:var(--field-bg);border:1px solid var(--field-border);border-radius:4px;padding:8px;min-height:120px;">Project instructions...</div>
+                <hr data-theme-key="--project-edit-divider" style="border:0;border-top:1px solid var(--project-edit-divider,#2a2a2a);width:100%;"><label>Folder Theme</label><div style="background:var(--field-bg);border:1px solid var(--field-border);padding:8px;">No folder theme ▾</div><small>When set, this theme is applied whenever the project is opened.</small>
+                <div data-theme-key="--project-edit-toggle-bg --project-edit-toggle-border" style="background:var(--project-edit-toggle-bg,rgba(255,255,255,.04));padding:10px;border:1px solid var(--project-edit-toggle-border,#2a2a2a);border-radius:6px;">🎭 Roleplay Mode <span data-theme-key="--project-edit-toggle-button-bg --project-edit-toggle-button-border" style="float:right;background:var(--project-edit-toggle-button-bg,#3a3b3f);border:1px solid var(--project-edit-toggle-button-border,#555);padding:2px 10px;">OFF</span><div style="font-size:11px;color:#888;">Inject an opening scene at the start of every new chat</div></div><div style="background:var(--project-edit-toggle-bg,rgba(255,255,255,.04));padding:10px;border:1px solid var(--project-edit-toggle-border,#2a2a2a);border-radius:6px;">📌 Sticky Documents</div>
+                <label>Project Documents</label><small>Upload files the model can reference in conversation.</small><div><span data-theme-key="--project-document-button-bg --project-document-button-border" style="display:inline-block;background:var(--project-document-button-bg,#3a3b3f);border:1px solid var(--project-document-button-border,#555);padding:6px 10px;border-radius:6px;">📁 Upload Document</span> <span data-theme-key="--project-document-button-hover" style="display:inline-block;background:var(--project-document-button-hover,#4a4b50);padding:6px 10px;border-radius:6px;">📂 Open Folder hover</span></div><div data-theme-key="--project-item-bg --project-document-border" style="background:var(--project-item-bg);border:1px solid var(--project-document-border,#333);border-radius:6px;padding:10px;">Example document.txt　<span data-theme-key="--project-document-delete-border" style="border:1px solid var(--project-document-delete-border,#555);padding:2px 6px;">✕</span><span data-theme-key="--project-document-delete-hover" style="background:var(--project-document-delete-hover,#d9534f);padding:2px 6px;color:#fff;">✕ hover</span></div>
+              </div><div style="display:flex;gap:10px;margin-top:16px;"><span data-theme-key="--memory-tab-active-bg --button-border-light" style="padding:8px 24px;background:var(--memory-tab-active-bg);border:1px solid var(--button-border-light);border-radius:5px;">💾 Save Changes</span><span data-theme-key="--button-border-dark --project-edit-cancel-bg" style="padding:8px 24px;background:var(--project-edit-cancel-bg,#1f1f1f);border:1px solid var(--button-border-dark);border-radius:5px;">Cancel</span><span data-theme-key="--project-edit-cancel-hover" style="padding:8px 24px;background:var(--project-edit-cancel-hover,#2a2a2a);border:1px solid var(--button-border-dark);border-radius:5px;">Cancel hover</span></div>
+            </div>
+          </div>
+          <div data-theme-key="--project-footer-bg --project-footer-border --modal-text" style="padding:10px 16px;background:var(--project-footer-bg,transparent);border-top:1px solid var(--project-footer-border,#333);display:flex;justify-content:space-between;gap:10px;color:var(--modal-text);font-size:12px;"><span data-theme-key="--project-footer-button-bg --button-border-light" style="padding:7px 12px;background:var(--project-footer-button-bg,#161A1F);border:1px solid var(--button-border-light);border-radius:5px;">📂 Open Global Documents</span><span data-theme-key="--project-footer-button-bg --button-border-dark" style="padding:7px 12px;background:var(--project-footer-button-bg,#161A1F);border:1px solid var(--button-border-dark);border-radius:5px;">Close</span></div>
+        </div>
+`;
+      el.dataset.projectPreviewView = 'grid';
+      el.setProjectPreviewState = (view) => {
+        el.dataset.projectPreviewView = view;
+        el.querySelectorAll('[data-project-state]').forEach(node => { node.hidden = node.dataset.projectState !== view; node.style.display = node.hidden ? 'none' : (view === 'grid' ? 'grid' : 'block'); });
+        el.querySelectorAll('[data-project-view]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.projectView === view)));
+        if (el.onProjectPreviewStateChange) el.onProjectPreviewStateChange(view);
+      };
+      el.querySelectorAll('[data-project-view]').forEach(button => button.addEventListener('click', () => el.setProjectPreviewState(button.dataset.projectView)));
     }
   },
 
-  {
+    {
     title: 'Modal Buttons',
     vars: [
       { key: '--button-border-light', label: 'Save Btn Border' },
@@ -9252,6 +9517,17 @@ const THEME_SECTIONS = [
   },
 
 ];
+
+function markThemePreviewTargets(previewWrap, section) {
+  const keys = Array.from(new Set(THEME_SECTIONS.flatMap(item => item.vars.map(variable => variable.key))));
+  previewWrap.querySelectorAll('*').forEach(node => {
+    const styleText = node.getAttribute('style') || '';
+    const found = keys.filter(key => new RegExp(`var\\(\\s*${key}(?:[,\\s)])`).test(styleText));
+    if (!found.length) return;
+    const existing = (node.getAttribute('data-theme-key') || '').split(/\s+/).filter(Boolean);
+    node.setAttribute('data-theme-key', Array.from(new Set([...existing, ...found])).join(' '));
+  });
+}
 
 function renderThemeModal(data) {
   const body = document.getElementById('theme-modal-body');
@@ -9275,12 +9551,25 @@ function renderThemeModal(data) {
     grid.style.cssText = 'display:flex; flex-direction:column; gap:7px;';
 
     const seen = new Set();
-    for (const v of section.vars) {
+    let lastPickerGroup = null;
+    const pickerVars = section.title === 'Project Management'
+      ? [...section.vars].sort((a, b) => ['Project Cards', 'Toolbar & Modal', 'Grouped Projects', 'Edit Project'].indexOf(a.group) - ['Project Cards', 'Toolbar & Modal', 'Grouped Projects', 'Edit Project'].indexOf(b.group))
+      : section.vars;
+    for (const v of pickerVars) {
       if (seen.has(v.key)) continue;
       seen.add(v.key);
+      if (section.title === 'Project Management' && v.group !== lastPickerGroup) {
+        const heading = document.createElement('div');
+        heading.textContent = v.group || 'Other Interface Areas';
+        heading.style.cssText = 'margin-top:8px;padding-bottom:3px;border-bottom:1px solid #2a2a2a;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--theme-editor-heading-text);';
+        grid.appendChild(heading);
+        lastPickerGroup = v.group;
+      }
       const raw = data[v.key] || '#000000';
       if (v.type === 'font') {
         const row = document.createElement('div');
+        row.dataset.previewVar = v.key;
+        row.dataset.previewViews = (v.views || ['all']).join(' ');
         row.style.cssText = 'display:flex; flex-direction:column; gap:5px;';
 
         const label = document.createElement('label');
@@ -9321,6 +9610,8 @@ function renderThemeModal(data) {
       }
       if (v.type === 'scale') {
         const row = document.createElement('div');
+        row.dataset.previewVar = v.key;
+        row.dataset.previewViews = (v.views || ['all']).join(' ');
         row.style.cssText = 'display:flex; flex-direction:column; gap:5px;';
         const labelRow = document.createElement('div');
         labelRow.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:8px;';
@@ -9354,7 +9645,21 @@ function renderThemeModal(data) {
       const hex = toHex(raw);
 
       const row = document.createElement('div');
+      row.dataset.previewVar = v.key;
+      row.dataset.previewViews = (v.views || ['all']).join(' ');
       row.style.cssText = 'display:flex; align-items:center; gap:9px;';
+      if (section.title === 'Project Management') {
+        row.dataset.previewVar = v.key;
+        row.dataset.previewViews = (v.views || ['grid', 'edit']).join(' ');
+        row.dataset.previewScope = v.scope || 'project';
+        if (v.scope === 'other' && !grid.querySelector('[data-project-other-heading]')) {
+          const heading = document.createElement('div');
+          heading.dataset.projectOtherHeading = 'true';
+          heading.textContent = 'Other interface areas';
+          heading.style.cssText = 'font-size:11px;color:var(--text-muted);margin-top:8px;';
+          grid.appendChild(heading);
+        }
+      }
 
       const swatch = document.createElement('div');
       swatch.className = 'cp-swatch-btn';
@@ -9383,6 +9688,78 @@ function renderThemeModal(data) {
     const previewWrap = document.createElement('div');
     right.appendChild(previewWrap);
     section.preview(previewWrap);
+    markThemePreviewTargets(previewWrap, section);
+    if (section.title === 'Project Management') {
+      const projectRows = Array.from(grid.querySelectorAll('[data-preview-var]'));
+      previewWrap.onProjectPreviewStateChange = view => {
+        previewWrap.querySelectorAll('[data-theme-key]').forEach(node => { node.style.outline = ''; node.style.outlineOffset = ''; });
+        projectRows.forEach(row => {
+          const visible = row.dataset.previewScope === 'other' || row.dataset.previewViews.split(' ').includes(view);
+          row.hidden = !visible;
+          row.style.display = visible ? 'flex' : 'none';
+        });
+      };
+      previewWrap.onProjectPreviewStateChange(previewWrap.dataset.projectPreviewView);
+    } else if (section.states) {
+      const stateRows = Array.from(grid.querySelectorAll('[data-preview-var]'));
+      previewWrap.onThemePreviewStateChange = state => {
+        previewWrap.querySelectorAll('[data-theme-key]').forEach(node => { node.style.outline = ''; node.style.outlineOffset = ''; });
+        previewWrap.querySelectorAll('[data-theme-state]').forEach(node => {
+          node.hidden = node.dataset.themeState !== state;
+          node.style.display = node.hidden ? 'none' : 'block';
+        });
+        previewWrap.querySelectorAll('[data-theme-preview-view]').forEach(button => {
+          button.setAttribute('aria-pressed', String(button.dataset.themePreviewView === state));
+        });
+        stateRows.forEach(row => {
+          const visible = row.dataset.previewViews.split(' ').includes(state) || row.dataset.previewViews.split(' ').includes('all');
+          row.hidden = !visible;
+          row.style.display = visible ? 'flex' : 'none';
+        });
+      };
+      previewWrap.dataset.themePreviewState = section.states[0];
+      previewWrap.onThemePreviewStateChange(section.states[0]);
+      previewWrap.querySelectorAll('[data-theme-preview-view]').forEach(button => {
+        button.addEventListener('click', () => {
+          previewWrap.dataset.themePreviewState = button.dataset.themePreviewView;
+          previewWrap.onThemePreviewStateChange(button.dataset.themePreviewView);
+        });
+      });
+    }
+    const pickerRows = Array.from(grid.querySelectorAll('[data-preview-var]'));
+    pickerRows.forEach(row => {
+        const swatch = row.querySelector('.cp-swatch-btn');
+        const focusControl = swatch || row.querySelector('select') || row.querySelector('input');
+        if (swatch) {
+          swatch.tabIndex = 0;
+          swatch.setAttribute('role', 'button');
+          swatch.setAttribute('aria-label', row.querySelector('label').textContent);
+          swatch.addEventListener('keydown', event => {
+            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); swatch.click(); }
+          });
+        }
+        let target = null;
+        const highlight = () => {
+          target = Array.from(previewWrap.querySelectorAll('[data-theme-key]')).find(node => {
+            const state = section.states ? node.closest('[data-theme-state]') : node.closest('[data-project-state]');
+            const stateName = state?.dataset.projectState || state?.dataset.themeState;
+            const currentState = section.title === 'Project Management'
+              ? previewWrap.dataset.projectPreviewView
+              : previewWrap.dataset.themePreviewState;
+            const inCurrentState = (!section.states && section.title !== 'Project Management') || !state || stateName === currentState;
+            return (node.dataset.themeKey || '').split(' ').includes(row.dataset.previewVar) && inCurrentState;
+          });
+          if (!target || row.hidden) return;
+          target.style.outline = '2px solid var(--field-border-focus)';
+          target.style.outlineOffset = '2px';
+        };
+        const clear = () => { if (target) { target.style.outline = ''; target.style.outlineOffset = ''; target = null; } };
+        row.addEventListener('mouseenter', highlight);
+        row.addEventListener('mouseleave', () => { if (!row.contains(document.activeElement)) clear(); });
+        row.addEventListener('focusin', highlight);
+        row.addEventListener('focusout', event => { if (!row.contains(event.relatedTarget) && !row.matches(':hover')) clear(); });
+        if (focusControl && focusControl !== swatch) focusControl.setAttribute('aria-label', row.querySelector('label').textContent);
+      });
 
     wrap.appendChild(left);
     wrap.appendChild(right);
@@ -9397,20 +9774,6 @@ function renderThemeModal(data) {
 
 function previewThemeVar(varName, value) {
   _applyThemeVar(varName, value);
-  // Re-render preview panels live
-  const body = document.getElementById('theme-modal-body');
-  if (!body || body.children.length === 0) return;
-  let sectionIdx = 0;
-  for (let i = 0; i < body.children.length; i++) {
-    const child = body.children[i];
-    if (child.style.display === 'flex') {
-      if (sectionIdx < THEME_SECTIONS.length) {
-        const previewWrap = child.children[1]?.children[1];
-        if (previewWrap) THEME_SECTIONS[sectionIdx].preview(previewWrap);
-      }
-      sectionIdx++;
-    }
-  }
 }
 
   // ── Brave Search Key (config page) ──────────────────────────────
@@ -10003,6 +10366,27 @@ function previewThemeVar(varName, value) {
       tile.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(); } };
       box.appendChild(tile);
     });
+  }
+
+  function providerUrlChanged() {
+    const input = document.getElementById('provider-base-url');
+    const warning = document.getElementById('provider-remote-warning');
+    if (!input || !warning) return;
+    const value = input.value.trim();
+    let local = false;
+    try {
+      const host = new URL(value).hostname.toLowerCase().replace(/^\[|\]$/g, '');
+      const parts = host.split('.').map(Number);
+      const ipv4 = parts.length === 4 && parts.every(n => Number.isInteger(n) && n >= 0 && n <= 255);
+      local = host === 'localhost' || host === '::1' || host.endsWith('.local') ||
+        (!host.includes('.') && !host.includes(':')) ||
+        (ipv4 && (parts[0] === 10 || parts[0] === 127 ||
+          (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) ||
+          (parts[0] === 192 && parts[1] === 168) ||
+          (parts[0] === 169 && parts[1] === 254))) ||
+        /^(fc|fd|fe[89ab])/i.test(host) && host.includes(':');
+    } catch (e) { /* An invalid non-empty address should not hide the warning. */ }
+    warning.style.display = value && !local ? 'block' : 'none';
   }
 
   function providerFillForm(id) {
@@ -10931,16 +11315,16 @@ function previewThemeVar(varName, value) {
       } else {
         finishProgress(false);
         status.style.color = '#e88';
-        status.textContent = `❌ ${data.error}`;
-        const nameSpanF = document.getElementById('model-display-name');
-        if (nameSpanF) { nameSpanF.textContent = 'Load failed'; nameSpanF.style.color = '#a05050'; }
+        status.textContent = 'Model loading failed.';
+        if (window._modelLoadProgressRun === progressRun) await loadModelDisplay();
         list.style.opacity = '1'; list.style.pointerEvents = 'all';
       }
     } catch(e) {
       clearInterval(loadingTimer);
       finishProgress(false);
       status.style.color = '#e88';
-      status.textContent = `❌ Request failed: ${e}`;
+      status.textContent = 'Model loading failed.';
+      if (window._modelLoadProgressRun === progressRun) await loadModelDisplay();
       list.style.opacity = '1'; list.style.pointerEvents = 'all';
     }
   }
@@ -11006,6 +11390,97 @@ function previewThemeVar(varName, value) {
   checkOpenAIIndicator();
   checkAnthropicIndicator();
 
+  let mmprojBindings = {};
+  let autoMmprojEnabled = false;
+
+  function mmprojBindingKey(model) {
+    return String(model || '').replace(/\\/g, '/').toLowerCase();
+  }
+
+  async function loadMmprojBindings(config) {
+    const select = document.getElementById('mmproj-binding-model');
+    const previous = select.value;
+    mmprojBindings = config.mmproj_bindings || {};
+    autoMmprojEnabled = config.auto_mmproj_enabled === true;
+    const toggle = document.getElementById('auto-mmproj-enabled');
+    toggle.checked = autoMmprojEnabled;
+    toggle.disabled = false;
+    try {
+      const response = await fetch('/list_models');
+      const data = await response.json();
+      if (data.error) throw new Error(data.error);
+      select.replaceChildren(new Option('Select a model', ''));
+      const models = data.models || [];
+      for (const model of models) select.add(new Option(model, model));
+      // Retain bindings for moved/deleted models so they can still be removed.
+      const known = new Set(models.map(mmprojBindingKey));
+      for (const model of Object.keys(mmprojBindings)) {
+        if (!known.has(mmprojBindingKey(model))) select.add(new Option('Saved binding: ' + model, model));
+      }
+      const wanted = mmprojBindingKey(previous || config.last_model);
+      const selected = Array.from(select.options).find(option => mmprojBindingKey(option.value) === wanted);
+      select.value = selected ? selected.value : '';
+      showMmprojBinding();
+    } catch (error) {
+      document.getElementById('mmproj-binding-status').textContent = 'Unable to list models: ' + error.message;
+    }
+  }
+
+  function showMmprojBinding() {
+    const model = document.getElementById('mmproj-binding-model').value;
+    const projector = mmprojBindings[mmprojBindingKey(model)] || '';
+    document.getElementById('mmproj-binding-path').value = projector;
+    document.getElementById('mmproj-binding-status').textContent = !model ? 'Select a model to view or save its binding.'
+      : projector ? 'Saved projector: ' + projector + (autoMmprojEnabled ? ' — auto-load on.' : ' — auto-load off.')
+      : 'No binding. In auto mode this model loads text-only.';
+  }
+
+  async function saveAutoMmprojSetting() {
+    const toggle = document.getElementById('auto-mmproj-enabled');
+    toggle.disabled = true;
+    try {
+      const response = await fetch('/save_mmproj_binding', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: toggle.checked })
+      });
+      const data = await response.json();
+      if (!response.ok || data.status !== 'ok') throw new Error(data.error || 'Save failed');
+      autoMmprojEnabled = data.auto_mmproj_enabled;
+      mmprojBindings = data.mmproj_bindings || {};
+      showMmprojBinding();
+      hwuiToast('Automatic vision projector ' + (autoMmprojEnabled ? 'enabled' : 'disabled') + ' — applies on next model load. Reload the current model to apply now.', 'success');
+    } catch (error) {
+      toggle.checked = autoMmprojEnabled;
+      hwuiToast('Unable to save automatic projector setting: ' + error.message, 'error');
+    } finally {
+      toggle.disabled = false;
+    }
+  }
+
+  async function saveMmprojBinding(remove) {
+    const model = document.getElementById('mmproj-binding-model').value;
+    const projector = document.getElementById('mmproj-binding-path').value.trim();
+    if (!model || (!remove && !projector)) {
+      hwuiToast('Choose a model and its matching projector first.', 'error');
+      return;
+    }
+    try {
+      const response = await fetch('/save_mmproj_binding', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model, mmproj_path: remove ? '' : projector })
+      });
+      const data = await response.json();
+      if (!response.ok || data.status !== 'ok') throw new Error(data.error || 'Save failed');
+      mmprojBindings = data.mmproj_bindings || {};
+      autoMmprojEnabled = data.auto_mmproj_enabled;
+      document.getElementById('auto-mmproj-enabled').checked = autoMmprojEnabled;
+      showMmprojBinding();
+      hwuiToast((remove ? 'Binding removed' : 'Binding saved') + ' — applies on next model load. Reload the model to apply now.', 'success');
+    } catch (error) {
+      hwuiToast('Unable to save projector binding: ' + error.message, 'error');
+    }
+  }
+
   async function attachMmproj() {
     let path = document.getElementById('llama-mmproj-path').value.trim();
     try {
@@ -11030,6 +11505,7 @@ function previewThemeVar(varName, value) {
       });
       const data = await res.json();
       if (data.status === 'ok') {
+        await loadMmprojBindings(data);
         await _reloadModelForRuntimeChange('mmproj attached', '✅ mmproj attached');
       } else {
         hwuiToast('❌ ' + (data.error || 'Save failed'), 'error');
@@ -11049,6 +11525,7 @@ function previewThemeVar(varName, value) {
       });
       const data = await res.json();
       if (data.status === 'ok') {
+        await loadMmprojBindings(data);
         await _reloadModelForRuntimeChange('mmproj detached', '✅ mmproj detached');
       } else {
         hwuiToast('❌ ' + (data.error || 'Save failed'), 'error');

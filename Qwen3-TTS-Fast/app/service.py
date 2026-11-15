@@ -1,3 +1,4 @@
+from __future__ import annotations
 
 import asyncio
 import json
@@ -10,6 +11,7 @@ import subprocess
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any, AsyncIterator, Iterator
@@ -37,8 +39,6 @@ FASTER_OUTPUTS = OUTPUTS / "faster"
 STREAM_OUTPUTS = OUTPUTS / "streaming-captured"
 PORT = 8767
 HWUI_VOICE_TEMPERATURE = 0.8
-for folder in (VOICES, OUTPUTS, BENCHMARKS, OFFICIAL_OUTPUTS, FASTER_OUTPUTS, STREAM_OUTPUTS):
-    folder.mkdir(parents=True, exist_ok=True)
 
 
 def gpu_stats() -> dict[str, float | None]:
@@ -195,8 +195,6 @@ def reference_audio_with_headroom(audio: np.ndarray, target_peak: float = 0.5) -
     return prepared
 
 
-
-
 def output_name(text: str, suffix: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:45] or "speech"
     return f"{datetime.now():%Y%m%d-%H%M%S-%f}_{slug}_{suffix}.wav"
@@ -336,22 +334,22 @@ def hwui_voices() -> dict[str, Any]:
 
 @app.get("/blend-voices/test-text")
 def get_blend_voice_test_text() -> dict[str, Any]:
-    raise HTTPException(status_code=403, detail={'error': 'Voice Forge is available in HWUI Pro.', 'pro_required': True})
+    raise HTTPException(status_code=403, detail={"error": "This feature is available in HWUI Pro.", "pro_required": True})
 
 
 @app.post("/blend-voices/test-text")
 def save_blend_voice_test_text(payload: dict[str, Any]) -> dict[str, Any]:
-    raise HTTPException(status_code=403, detail={'error': 'Voice Forge is available in HWUI Pro.', 'pro_required': True})
+    raise HTTPException(status_code=403, detail={"error": "This feature is available in HWUI Pro.", "pro_required": True})
 
 
 @app.get("/blend-voices/reference")
 def blend_voice_reference(voice: str) -> FileResponse:
-    raise HTTPException(status_code=403, detail={'error': 'Voice Forge is available in HWUI Pro.', 'pro_required': True})
+    raise HTTPException(status_code=403, detail={"error": "This feature is available in HWUI Pro.", "pro_required": True})
 
 
 @app.delete("/blend-voices/voice")
 def delete_blended_voice(voice: str) -> dict[str, Any]:
-    raise HTTPException(status_code=403, detail={'error': 'Voice Forge is available in HWUI Pro.', 'pro_required': True})
+    raise HTTPException(status_code=403, detail={"error": "This feature is available in HWUI Pro.", "pro_required": True})
 
 
 @app.get("/status")
@@ -374,12 +372,12 @@ async def blend_voices(
     voice_a_audio: UploadFile | None = File(None),
     voice_b_audio: UploadFile | None = File(None),
 ) -> dict[str, Any]:
-    raise HTTPException(status_code=403, detail={'error': 'Voice Forge is available in HWUI Pro.', 'pro_required': True})
+    raise HTTPException(status_code=403, detail={"error": "This feature is available in HWUI Pro.", "pro_required": True})
 
 
 @app.get("/blend-voices/audio/{filename}")
 def blend_voice_audio(filename: str) -> FileResponse:
-    raise HTTPException(status_code=403, detail={'error': 'Voice Forge is available in HWUI Pro.', 'pro_required': True})
+    raise HTTPException(status_code=403, detail={"error": "This feature is available in HWUI Pro.", "pro_required": True})
 
 
 @app.post("/blend-voices/save")
@@ -388,7 +386,7 @@ def save_blended_voice(
     voice_name: str = Form(...),
     transcript: str = Form(...),
 ) -> dict[str, Any]:
-    raise HTTPException(status_code=403, detail={'error': 'Voice Forge is available in HWUI Pro.', 'pro_required': True})
+    raise HTTPException(status_code=403, detail={"error": "This feature is available in HWUI Pro.", "pro_required": True})
 
 
 @app.post("/warmup")

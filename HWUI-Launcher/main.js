@@ -49,7 +49,6 @@ app.commandLine.appendSwitch('disable-features', 'BackForwardCache');
 
 const F5_PORT          = 8003;
 const QWEN_FAST_PORT   = 8767;
-const QWENTTS_CPP_PORT = 8768;
 const OMNIVOICE_PORT   = 8001;
 // OmniVoice is a separate installation; its folder comes from the build's
 // settings.json ("omnivoice_root") or HWUI_OMNIVOICE_ROOT. No machine path is
@@ -368,7 +367,6 @@ function killKnownPortsSync() {
       if (fs.existsSync(sp)) {
         const s = JSON.parse(fs.readFileSync(sp, 'utf8'));
         if (s && s.tts_engine === 'qwen-fast') ports.push(QWEN_FAST_PORT);
-        if (s && s.tts_engine === 'qwentts-cpp') ports.push(QWENTTS_CPP_PORT);
         if (s && s.tts_engine === 'omnivoice') ports.push(OMNIVOICE_PORT);
         const lport = s && s.llama_args && s.llama_args.port;
         if (lport && !ports.includes(lport)) ports.push(lport);
@@ -651,7 +649,7 @@ function showZoomOverlay() {
     var id='__hwui_zoom_toast__',el=document.getElementById(id);
     if(!el){
       el=document.createElement('div');el.id=id;
-      el.style.cssText='position:fixed;top:14px;right:72px;z-index:2147483647;background:rgba(20,24,30,0.92);color:#e8e8e8;font:600 14px/1 system-ui,-apple-system,sans-serif;padding:8px 14px;border-radius:8px;border:1px solid #2d394b;pointer-events:none;transition:opacity .25s ease;box-shadow:0 2px 10px rgba(0,0,0,.45)';
+      el.style.cssText='position:fixed;bottom:14px;right:20px;z-index:2147483647;background:rgba(20,24,30,0.92);color:#e8e8e8;font:600 14px/1 system-ui,-apple-system,sans-serif;padding:8px 14px;border-radius:8px;border:1px solid #2d394b;pointer-events:none;transition:opacity .25s ease;box-shadow:0 2px 10px rgba(0,0,0,.45)';
       document.body.appendChild(el);
     }
     el.textContent='Zoom ${percent}%';
@@ -1057,7 +1055,6 @@ app.whenReady().then(async () => {
 
   const portsToClear = [killPort(selectedFlaskPort), killPort(F5_PORT)];
   if (selectedTTSEngine === 'qwen-fast') portsToClear.push(killPort(QWEN_FAST_PORT));
-  if (selectedTTSEngine === 'qwentts-cpp') portsToClear.push(killPort(QWENTTS_CPP_PORT));
   if (selectedTTSEngine === 'omnivoice') portsToClear.push(killPort(OMNIVOICE_PORT));
   await Promise.all(portsToClear);
 
@@ -1119,18 +1116,7 @@ app.whenReady().then(async () => {
       logLine(`Native Qwen3-TTS spawn failed (non-fatal): ${e.message}`);
     }
   } else if (selectedTTSEngine === 'qwentts-cpp') {
-    try {
-      const serverPath = buildSettings.qwentts_cpp_server || path.join(selectedBuild.path, 'qwentts_cpp_server.py');
-      spawnExternalPythonService('qwentts-cpp', serverPath);
-      logLine(`Polling qwentts.cpp health on http://127.0.0.1:${QWENTTS_CPP_PORT}/health ...`);
-      waitForLocalHealth(QWENTTS_CPP_PORT, '/health').then((ready) => {
-        logLine(ready
-          ? 'qwentts.cpp health check ready'
-          : 'qwentts.cpp health check timed out after 300 seconds');
-      });
-    } catch (e) {
-      logLine(`qwentts.cpp spawn failed (non-fatal): ${e.message}`);
-    }
+    logLine('The experimental Qwen 1.7B engine was removed; TTS is disabled until another engine is selected in Settings.');
   } else if (services.includes('f5')) {
     try {
       spawnBatService('f5-tts', path.join(selectedBuild.path, 'Start_F5_XTTS.bat'), selectedBuild.path);

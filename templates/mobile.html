@@ -9,7 +9,8 @@
   <!-- Shared desktop/mobile chat core (same file index.html loads): request,
        history and reply-cleaning rules, so identical chat state produces the
        same model input from either page. -->
-  <script src="/static/hwui_chat_core.js?v=4"></script>
+  <script src="/static/hwui_chat_core.js?v=16"></script>
+  <script src="/static/conversation_management.js?v=1"></script>
   <script src="/static/text_scale.js" defer></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -20,57 +21,81 @@
   <link rel="apple-touch-icon" href="/static/icons/hwui-192.png" />
   <title>Helcyon</title>
   <script>
-const marked={parse:function(txt){
+const marked={parse:function(txt,options){
   if(!txt)return '';
   // Model replies can arrive with CRLF line endings (especially from saved
   // desktop chats). Normalize only for Markdown tokenization so paragraph
   // boundaries are recognized without changing the stored response text.
   txt=String(txt).replace(/\r\n?/g,'\n');
+  // A link still arriving is shown as its label so far, not as half-typed syntax.
+  if(options&&options.streaming){
+    txt=txt.replace(/<a\s[^>]*$/i,'')
+           .replace(/<a\s[^>]*>((?:(?!<\/a)[\s\S])*)$/i,'$1')
+           .replace(/\[([^\[\]\n]*)\]\([^)\n]*$/,'$1');
+  }
   function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
   function inline(s){
-    // Markdown links FIRST (before esc/emphasis) so URL contents (underscores/
-    // asterisks) and the link text survive intact. ⚠️ Hardening — output goes
-    // straight into innerHTML with no sanitiser: http/https ONLY (any other
-    // scheme is left as literal text, blocking javascript:/data:/file:), every
-    // anchor gets target="_blank" rel="noopener noreferrer", and href + label are
-    // HTML-escaped. The wrapped form ([text](url)) keeps its outer parens literal
-    // — the regex matches only the inner [text](url).
-    const _links=[];
-    s=s.replace(/\[([^\]]+)\]\(([^)]+)\)/g,function(m,label,url){
-      url=url.trim();
-      if(!/^https?:\/\//i.test(url))return m;
-      const href=url.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-      const ph='\x00LINK'+_links.length+'\x00';
-      _links.push('<a href="'+href+'" target="_blank" rel="noopener noreferrer">'+esc(label)+'</a>');
-      return ph;
+    // ⚠️ Output goes straight into innerHTML with no sanitiser, so everything
+    // below is either escaped or built here: http/https ONLY (any other scheme
+    // stays literal text, blocking javascript:/data:/file:), every anchor gets
+    // target="_blank" rel="noopener noreferrer", and href + label are escaped.
+    // Finished spans become placeholders so later passes cannot reach into them.
+    const _kept=[];
+    function keep(html){_kept.push(html);return '\x00K'+(_kept.length-1)+'\x00';}
+    function emphasis(t){
+      return t.replace(/[*][*][*]([^*]+)[*][*][*]/g,'<strong><em>$1</em></strong>')
+              .replace(/[*][*]([^*\n]+)[*][*]/g,'<strong>$1</strong>')
+              .replace(/[*]([^*\n]+)[*]/g,'<em>$1</em>');
+    }
+    function anchor(url,labelHtml,cls){
+      url=url.trim().replace(/&amp;/gi,'&');
+      if(!/^https?:\/\/\S+$/i.test(url))return null;
+      const href=esc(url).replace(/"/g,'&quot;');
+      return keep('<a'+(cls?' class="'+cls+'"':'')+' href="'+href+'" target="_blank" rel="noopener noreferrer">'+(labelHtml||esc(url))+'</a>');
+    }
+    s=s.replace(/\x00/g,'');
+    // Code spans first: link syntax inside backticks is shown, not followed.
+    s=s.replace(/`((?:(?!<br>)[^`])+)`/g,function(_,code){return keep('<code>'+esc(code)+'</code>');});
+    // HTML anchors: HWUI's own source links arrive this way, and models copy
+    // the form. Only the label survives; the server's inline style does not.
+    s=s.replace(/<a\s([^>]*)>([\s\S]*?)<\/a\s*>/gi,function(m,attrs,label){
+      const hm=attrs.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i);
+      if(!hm)return m;
+      const text=label.replace(/<[^>]*>/g,' ').replace(/&amp;/gi,'&').replace(/\s+/g,' ').trim();
+      const link=anchor(hm[1]||hm[2]||hm[3]||'',text?esc(text):'',/display\s*:\s*block/i.test(attrs)?'m-source-link':'');
+      return link||esc(text);
     });
+    s=s.replace(/<a\s[^>]*\bhref\b[^>]*>|<\/a\s*>/gi,'');
+    // Markdown links and images. Labels may hold one bracket level ("[[1]](url)"),
+    // URLs one paren level (Wikipedia "_(disambiguation)"), and an optional title.
+    s=s.replace(/!?\[((?:[^\[\]]|\[[^\[\]]*\])+)\]\(\s*<?((?:[^\s()<>]|\([^\s()<>]*\))+)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g,function(m,label,url){
+      return anchor(url,emphasis(esc(label)))||m;
+    });
+    s=s.replace(/<(https?:\/\/[^\s<>]+)>/gi,function(m,url){return anchor(url,'')||m;});
     // Preserve <br> tags before escaping, restore after
     const brPlaceholder='\x00BR\x00';
     s=s.replace(/<br\s*\/?>/gi,brPlaceholder);
     s=esc(s);
     s=s.replace(new RegExp(brPlaceholder,'g'),'<br>');
-    s=s.replace(/[*][*][*]([^*]+)[*][*][*]/g,'<strong><em>$1</em></strong>');
-    s=s.replace(/[*][*]([^*\n]+)[*][*]/g,'<strong>$1</strong>');
-    s=s.replace(/[*]([^*\n]+)[*]/g,'<em>$1</em>');
-    s=s.replace(/`([^`]+)`/g,'<code>$1</code>');
-    // Autolink bare http(s) URLs (GFM-style), matching desktop marked gfm:true.
-    // Runs on escaped text; markdown links are already placeholdered out above,
-    // so this only touches raw URLs the model/search results emitted unwrapped.
-    // Same hardening as the wrapped form: http/https only, target/rel set.
-    s=s.replace(/https?:\/\/[^\s<]+/gi,function(url){
+    // Autolink bare http(s) URLs (GFM-style), matching desktop marked gfm:true,
+    // before emphasis so a "*" inside a URL stays part of it. Runs on escaped
+    // text and stops at an escaped angle bracket or a placeholder.
+    s=s.replace(/https?:\/\/(?:(?!&[lg]t;)[^\s<\x00])+/gi,function(url){
       // Trailing sentence punctuation isn't part of the URL — leave it literal.
       let trail='';
-      const tm=url.match(/[)\]}.,;:!?'"]+$/);
+      const tm=url.match(/[)\]}.,;:!?'"*~]+$/);
       if(tm){trail=tm[0];url=url.slice(0,-trail.length);}
       // GFM paren-balancing: a ')' belongs to the URL if it matches an unbalanced
       // '(' inside it (e.g. Wikipedia "..._(disambiguation)" links).
       while(trail.charAt(0)===')'&&(url.split('(').length>url.split(')').length)){
         url+=')';trail=trail.slice(1);
       }
-      const href=url.replace(/"/g,'&quot;');
-      return '<a href="'+href+'" target="_blank" rel="noopener noreferrer">'+url+'</a>'+trail;
+      return (anchor(url,url)||url)+trail;
     });
-    if(_links.length){s=s.replace(/\x00LINK(\d+)\x00/g,function(_,i){return _links[+i];});}
+    s=emphasis(s);
+    for(let depth=0;depth<4&&s.indexOf('\x00K')>=0;depth++){
+      s=s.replace(/\x00K(\d+)\x00/g,function(_,i){return _kept[+i];});
+    }
     return s;
   }
   // Handle fenced code blocks before splitting into paragraphs
@@ -146,14 +171,20 @@ const marked={parse:function(txt){
     .msg-bubble { padding: 9px 13px; border-radius: 16px; line-height: 1.4; word-break: break-word; font-size: 15px; }
     .user .msg-bubble { background: var(--user-bg); border: 1px solid var(--user-border); border-bottom-right-radius: 4px; color: #b8d4f0; }
     .ai .msg-bubble { background: var(--ai-bg); border: 1px solid var(--ai-border); border-bottom-left-radius: 4px; }
+    .msg-bubble a { color: var(--accent); overflow-wrap: anywhere; }
+    .msg-bubble a.m-source-link { display: block; margin-top: 2px; }
     .msg-time { font-size: 10px; color: #444; padding: 0 4px; }
     #typing-indicator { display: none; align-self: flex-start; padding: 10px 16px; background: var(--ai-bg); border: 1px solid var(--border); border-radius: 16px; border-bottom-left-radius: 4px; }
     #typing-indicator span { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--text-dim); margin: 0 2px; animation: bounce 1.2s infinite ease-in-out; }
     #typing-indicator span:nth-child(2) { animation-delay: 0.2s; }
     #typing-indicator span:nth-child(3) { animation-delay: 0.4s; }
     @keyframes bounce { 0%,60%,100%{transform:translateY(0)} 30%{transform:translateY(-6px)} }
-    #input-area { flex-shrink: 0; background: var(--surface); border-top: 1px solid var(--border); padding: 10px 14px; padding-bottom: max(10px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; }
-    #text-row { display: flex; gap: 8px; align-items: flex-end; }
+    #input-area { flex-shrink: 0; background: var(--bg); border: 0; padding: 10px 14px; padding-bottom: max(10px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; }
+    #text-row { display: flex; gap: 4px; align-items: flex-end; background:var(--surface2); border:1px solid var(--border); border-radius:24px; padding:4px; }
+    #text-row:focus-within { border-color:var(--accent); }
+    #composer-text-field { display:flex; flex-direction:column; flex:1; width:0; min-width:0; box-sizing:border-box; }
+    #composer-text-field > #assistant-selection-attachment { padding:6px 12px 0; box-sizing:border-box; }
+    #composer-text-field #user-text { flex:none; width:100%; min-width:0; box-sizing:border-box; background:transparent; border:0; }
     #send-btn:disabled, #regen-btn:disabled, #continue-btn:disabled { opacity: 0.4; cursor: default; pointer-events: none; }
     #user-text { flex: 1; background: var(--surface2); border: 1px solid var(--border); border-radius: 12px; padding: 9px 13px; color: var(--text); font-size: 15px; resize: none; max-height: 80px; min-height: 40px; outline: none; font-family: inherit; line-height: 1.4; }
     #user-text:focus { border-color: var(--accent); }
@@ -176,6 +207,9 @@ const marked={parse:function(txt){
     @keyframes wave { 0%,100%{transform:scaleY(0.5)} 50%{transform:scaleY(1)} }
     #toast { position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%) translateY(10px); background: rgba(30,35,50,0.95); border: 1px solid var(--border); color: var(--text); padding: 7px 16px; border-radius: 20px; font-size: 13px; opacity: 0; transition: opacity 0.3s, transform 0.3s; pointer-events: none; white-space: nowrap; z-index: 9999; }
     #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    #toast.loading { background: var(--surface2); }
+    .toast-spinner { display: inline-block; width: 11px; height: 11px; margin-right: 8px; vertical-align: -1px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: toast-spin 0.9s linear infinite; }
+    @keyframes toast-spin { to { transform: rotate(360deg); } }
     @keyframes replayPulse {
       0%,100% { opacity: 1; }
       50% { opacity: 0.4; }
@@ -242,7 +276,7 @@ const marked={parse:function(txt){
         <span id="tts-label">TTS</span>
       </button>
       <button onclick="openModelPicker()" title="Switch Model" style="flex-shrink:0;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;color:var(--text-dim);font-size:16px;cursor:pointer;line-height:1;">🧠</button>
-      <button onclick="endSession()" title="End Session" style="flex-shrink:0;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;color:var(--text-dim);font-size:16px;cursor:pointer;line-height:1;">💾</button>
+      <button onclick="endSession(event)" title="End Session" aria-label="End Session" style="flex-shrink:0;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:6px 9px;color:var(--text-dim);font-size:16px;cursor:pointer;line-height:1;">🧠</button>
     </div>
     <!-- Row 2: Character + Project selectors -->
     <div id="header-row2">
@@ -252,6 +286,7 @@ const marked={parse:function(txt){
       <select id="proj-select" onchange="switchProject(this.value)" style="flex:1;min-width:0;background:var(--surface2);border:1px solid var(--border);border-radius:8px;color:var(--text-dim);font-size:12px;padding:5px 8px;cursor:pointer;outline:none;">
         <option value="">No Project</option>
       </select>
+      <button id="mobile-refresh-btn" type="button" onclick="refreshMobileApp()" title="Refresh app" aria-label="Refresh app" style="flex-shrink:0;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:5px 9px;color:var(--text-dim);font-size:16px;cursor:pointer;line-height:1;">↻</button>
     </div>
   </div>
   <!-- Active cloud-backend banner — sits between header and chat. Colour/label
@@ -267,7 +302,10 @@ const marked={parse:function(txt){
   <div id="chat"><div id="typing-indicator"><span></span><span></span><span></span></div></div>
   <div id="input-area">
     <div id="text-row">
+      <div id="composer-text-field">
+        <div id="assistant-selection-attachment" hidden style="display:none;min-width:0;" aria-live="polite"></div>
       <textarea id="user-text" placeholder="Type a message..." rows="1" oninput="autoResize(this)" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendText();}"></textarea>
+      </div>
       <button id="send-btn" onclick="sendText()">
         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
       </button>
@@ -528,7 +566,12 @@ window.addEventListener('popstate',async(e)=>{
   }
 });
 
-// Stop audio when page is unloaded (browser close, navigation away)
+// Speech ends with the page: backgrounded, minimised, screen off, or exited.
+// Hidden (not focus) is the signal, so taps and the keyboard never stop it.
+// A pagehide alone only covers real navigation, not a PWA sent to the background.
+function stopSpeechForHiddenPage(){if(document.hidden)stopAllAudio();}
+document.addEventListener('visibilitychange',stopSpeechForHiddenPage);
+document.addEventListener('freeze',()=>stopAllAudio());
 window.addEventListener('pagehide',()=>stopAllAudio());
 
 // Persist the active character to shared server-side state so the choice
@@ -1022,8 +1065,9 @@ async function saveAsDocumentFromChat(commandText){
 async function sendMessage(text){
   if(!text)return;
   if(mobileSending){showToast('Still generating — please wait');return;}
-  if(saveDocumentIntentGate(text)){await saveAsDocumentFromChat(text);return;}
-  if(memoryIntentGate(text)){await saveMemoryFromChat(text);return;}
+  const assistantSelection=askCharacterSelection.get();
+  if(!assistantSelection&&saveDocumentIntentGate(text)){await saveAsDocumentFromChat(text);return;}
+  if(!assistantSelection&&memoryIntentGate(text)){await saveMemoryFromChat(text);return;}
   mobileSending=true;setSendBusy(true);
   // Resolve the character BEFORE touching history: a card that failed to load
   // must stop the send, never silently send the previous character's key.
@@ -1035,7 +1079,8 @@ async function sendMessage(text){
   console.log('📱 Mobile request start',{request_id:requestId,active_request_id:requestId,text_length:text.length,text_hash:mobileRequestHash(text)});
   const userTs=new Date().toISOString();
   const userMessageId=HwuiChatCore.createMessageId();
-  const userEntry={role:'user',content:text,speaker:userName,timestamp:userTs,message_id:userMessageId};
+  const userEntry={role:'user',content:text,speaker:userName,timestamp:userTs,message_id:userMessageId,...(assistantSelection?{assistant_selection:assistantSelection}:{})};
+  askCharacterSelection.clear();
   addBubble('user',userName,text,userTs,userEntry);chatHistory.push(userEntry);
   // Persist the user's turn before generation begins so an interrupted mobile
   // request cannot take the prompt and its newly-created thread with it.
@@ -1085,13 +1130,20 @@ function _mobSplit(raw){
 // continued (replaced only on success) and options.seedText is its head +
 // continue_prefix, which the streamed tokens extend (same as desktop).
 // Returns true once the reply has been appended to chatHistory.
+// Follows the streamed reply only while the user stays at the bottom; scrolling
+// up releases it so earlier messages can be read mid-stream (shared core).
+let mobileStreamScroll=null;
 async function handleStream(res,requestId=null,options={}){
   stopAllAudio();
+  mobileStreamScroll?.dispose();
+  const streamScroll=mobileStreamScroll=HwuiChatCore.createStreamScrollFollower(()=>document.getElementById('chat'));
   const reactionDiagnosticId=res.headers.get('X-HWUI-Reaction-Diagnostic');
   const reactionsOff=res.headers.get('X-HWUI-Reactions')==='off';  // reactions switched off (Config): leave stored ones alone
   let reactionDiagnosticParserLogged=false;
   if(reactionDiagnosticId)console.info('🧪 REACTION DIAGNOSTIC response identified',{request_id:reactionDiagnosticId,source_message_id:options.replyToMessageId});
   const responseRun=++mobileTTSRun;
+  // Sent, then the app was left before the reply began: it must not start speaking.
+  if(document.hidden)++mobileTTSRun;
   mobileTTSNavigationCleanupPending=false;
   mobileQwenOwnerRun=0;mobileQwenMode=null;
   const seedText=options.seedText||'';
@@ -1112,7 +1164,7 @@ async function handleStream(res,requestId=null,options={}){
   // Shown text gets the same ChatML/role-leak cleaning desktop applies (shared).
   function renderAnswer(text,final=false){
     if(final)HwuiChatCore.finishStreamingAssistantText(textSpan);
-    if(typeof marked!=='undefined')textSpan.innerHTML=marked.parse(text);
+    if(typeof marked!=='undefined')textSpan.innerHTML=marked.parse(text,{streaming:!final});
     else textSpan.textContent=text;
   }
   // streaming render: holdback may truncate the tail on purpose; the stored
@@ -1172,7 +1224,7 @@ async function handleStream(res,requestId=null,options={}){
     const speakable=HwuiChatCore.ttsSpeakableDelta(reactionAnswer.text,ttsSpokenLen,{charName:characterName,userName:userName});
     ttsSpokenLen=speakable.spokenLength;
     if(ttsEnabled&&responseRun===mobileTTSRun&&speakable.text)bufferTextForTTS(speakable.text);
-    scrollToBottom();
+    streamScroll.follow();
   }
   while(true){
     if(requestId&&!mobileRequestIsActive(requestId)){console.warn('📱 Mobile stale stream ignored',{request_id:requestId,active_request_id:mobileActiveRequest?.id||null});await reader.cancel();return abandonStream();}
@@ -1261,6 +1313,7 @@ async function handleStream(res,requestId=null,options={}){
     startedAt:options.continueMessage?null:options.startedAt,
     thinking:completedThinking,
   });
+  wrap.dataset.messageId=assistantEntry.message_id;
   chatHistory.push(assistantEntry);
   // A continuation never opens with a marker: it may add a reaction but must
   // not clear the one the continued reply already gave.
@@ -1296,7 +1349,7 @@ async function handleStream(res,requestId=null,options={}){
     }
     flushTTSBuffer();
   }
-  setStatus('Ready');scrollToBottom();
+  setStatus('Ready');streamScroll.follow();
   return true;
 }
 
@@ -1415,6 +1468,7 @@ function applyMobileModelReaction(reaction,sourceMessageId){
 
 function speakText(text){
   lastSpokenText=text;
+  if(document.hidden)return Promise.resolve();
   stopAllAudio();
   mobileTTSNavigationCleanupPending=false;
   const lines=text.replace(/\*\*/g,'').replace(/\*/g,'').replace(/_/g,'').replace(/#{1,6}\s/g,'').split('\n');
@@ -1708,25 +1762,40 @@ async function newMobileChat(){
   await displayOpeningLineInChat();
 }
 
-async function endSession(){
+let endSessionInFlight=false;
+async function endSession(triggerEvent){
+  if(endSessionInFlight)return;
   if(!chatHistory.length){showToast('Nothing to summarise');return;}
+  // Every save can push out an older session, so one tap must not write (desktop asks too).
+  if(!window.confirm('End session with '+characterName+'?\n\nThis writes a memory summary of this conversation.'))return;
+  endSessionInFlight=true;
+  const request=new AbortController(),interrupt=()=>request.abort();
+  window.addEventListener('pagehide',interrupt);
   setStatus('Summarising...');
-  showToast('Ending session...');
+  const dismissLoading=showLoadingToast('Writing session memory...');
   try{
     const res=await fetch('/generate_session_summary',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({character:charFilename,messages:chatHistory,user_name:userName})});
+      body:JSON.stringify({character:charFilename,messages:chatHistory,user_name:userName,chat_filename:mobileChatFilename||null,
+        initiator:HwuiChatCore.sessionMemoryInitiator('mobile-end-session',triggerEvent)}),signal:request.signal});
     const raw=await res.text();
     let d={};
     try{d=raw?JSON.parse(raw):{};}catch(_){
       d={error:`Server returned ${res.status} ${res.statusText||''}`.trim()};
     }
+    dismissLoading();
     if(res.ok){
       showToast(d.status==='ok'?'✅ Session saved to memory':'⚠️ '+d.error);
     }else{
       showToast('⚠️ Summary failed: '+(d.error||res.status));
     }
-  }catch(e){showToast('⚠️ Error: '+e.message);}
-  setStatus('Ready');
+  }catch(e){
+    dismissLoading();
+    if(e.name!=='AbortError')showToast('⚠️ Error: '+e.message);
+  }finally{
+    window.removeEventListener('pagehide',interrupt);
+    endSessionInFlight=false;
+    setStatus('Ready');
+  }
 }
 
 async function displayOpeningLineInChat(){
@@ -1749,7 +1818,7 @@ async function autoNameMobileChat(firstUserMessage){
   if(!mobileChatFilename.includes('New Chat'))return;
   try{
     const res=await fetch('/chats/auto-name',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({filename:mobileChatFilename,first_message:firstUserMessage})});
+      body:JSON.stringify({filename:mobileChatFilename,first_message:firstUserMessage,messages:chatHistory})});
     const data=await res.json();
     if(data.success&&data.new_filename&&!data.skipped){
       mobileChatFilename=data.new_filename;
@@ -1780,7 +1849,7 @@ function fixContractionsForTTS(text){
   // F5 and Qwen both understand normal apostrophes. Removing them turns
   // "I'm" into "Im" and "don't" into "dont", which causes the shared
   // mobile mispronunciations heard during live speech.
-  if(mobileTTSEngine==='f5'||mobileTTSEngine==='qwen-fast')return text;
+  if(mobileTTSEngine==='f5'||mobileTTSEngine==='qwen-fast'||mobileTTSEngine==='qwentts-cpp')return text;
   const contractions=[["aren't","arent"],["can't","cant"],["couldn't","couldnt"],["didn't","didnt"],
     ["doesn't","doesnt"],["don't","dont"],["hadn't","hadnt"],["hasn't","hasnt"],["haven't","havent"],
     ["isn't","isnt"],["it's","its"],["mustn't","mustnt"],["needn't","neednt"],["shan't","shant"],
@@ -2485,7 +2554,9 @@ function addBubble(role,sender,text,isoTimestamp,message=null){
   if(role==='ai'&&typeof marked!=='undefined'){b.innerHTML=marked.parse(text);}
   else{b.textContent=text;}
   const t=document.createElement('div');t.className='msg-time';t.textContent=isoTimestamp?fmtTime(new Date(isoTimestamp)):fmtTime(new Date());
-  wrap.appendChild(s);wrap.appendChild(b);
+  wrap.appendChild(s);
+  HwuiChatCore.renderAssistantSelection(wrap,message?.assistant_selection);
+  wrap.appendChild(b);
   // Replay button for AI messages
   if(role==='ai'){
     const replayRow=document.createElement('div');
@@ -2626,8 +2697,22 @@ function setMobileVoice(name){
   showToast('Voice: '+name);
 }
 
+const collapsedModelFolders = new Set();
+function restoreCollapsedModelFolders() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('hwui.collapsedModelFolders') || '[]');
+    collapsedModelFolders.clear();
+    if (Array.isArray(saved)) saved.filter(folder => typeof folder === 'string').forEach(folder => collapsedModelFolders.add(folder));
+  } catch (e) { /* Keep the current page state if storage is unavailable. */ }
+}
+function saveCollapsedModelFolders() {
+  try { localStorage.setItem('hwui.collapsedModelFolders', JSON.stringify([...collapsedModelFolders])); }
+  catch (e) { /* Folder controls still work for this page. */ }
+}
+
 async function openModelPicker(){
   document.getElementById('model-modal').style.display='block';
+  restoreCollapsedModelFolders();
   // Load current model
   try{
     const r=await fetch('/get_model');
@@ -2648,12 +2733,32 @@ async function openModelPicker(){
     el.innerHTML='';
     const groups=d.groups||[{folder:null,models:d.models}];
     groups.forEach(group=>{
+      const rows=document.createElement('div');
       if(group.folder){
-        const hdr=document.createElement('div');
-        hdr.style.cssText='padding:8px 16px 3px;font-size:10px;font-weight:600;letter-spacing:0.8px;text-transform:uppercase;color:#666;';
-        hdr.textContent=group.folder;
+        const hdr=document.createElement('button');
+        hdr.type='button';
+        hdr.style.cssText='padding:8px 16px 3px;font-size:10px;font-weight:600;letter-spacing:0.8px;text-transform:uppercase;color:#666;background:transparent;border:0;cursor:pointer;display:flex;align-items:center;gap:6px;text-align:left;';
+        const arrow=document.createElement('span');
+        arrow.setAttribute('aria-hidden','true');
+        const title=document.createElement('span');
+        title.textContent=group.folder;
+        hdr.appendChild(arrow);hdr.appendChild(title);
+        const update=()=>{
+          const collapsed=collapsedModelFolders.has(group.folder);
+          rows.hidden=collapsed;
+          hdr.setAttribute('aria-expanded',String(!collapsed));
+          arrow.textContent=collapsed?'▸':'▾';
+        };
+        hdr.onclick=()=>{
+          if(collapsedModelFolders.has(group.folder))collapsedModelFolders.delete(group.folder);
+          else collapsedModelFolders.add(group.folder);
+          saveCollapsedModelFolders();
+          update();
+        };
+        update();
         el.appendChild(hdr);
       }
+      el.appendChild(rows);
       group.models.forEach(m=>{
         const stem=m.replace(/\.gguf$/i,'');
         const label=labels[m]||stem;
@@ -2668,7 +2773,7 @@ async function openModelPicker(){
         item.appendChild(dot);item.appendChild(name);
         const fullPath=group.folder?group.folder+'/'+m:m;
         item.onclick=()=>loadModel(fullPath,label,{forceReload:true,reason:'model_picker'});
-        el.appendChild(item);
+        rows.appendChild(item);
       });
     });
   }catch(e){el.innerHTML='<div style="padding:16px;color:#e88;">Error: '+e.message+'</div>';}
@@ -2866,6 +2971,13 @@ function setStatus(msg){
   }
 }
 function scrollToBottom(){const c=document.getElementById('chat');c.scrollTop=c.scrollHeight;}
+function refreshMobileApp(){
+  if(mobileSending||isRecording||endSessionInFlight){showToast('Finish the current response, recording or session summary before refreshing.');return;}
+  const draft=document.getElementById('user-text').value.trim();
+  if(draft&&!window.confirm('Refresh and discard the unsent message?'))return;
+  stopAllAudio();
+  window.location.reload();
+}
 function autoResize(el){el.style.height='';el.style.height=Math.min(el.scrollHeight,80)+'px';}
 function fmtTime(d){
   if(!d||isNaN(d.getTime()))return '';
@@ -3016,7 +3128,24 @@ async function continueResponse() {
 }
 
 let toastTimer=null;
-function showToast(msg,dur=2800){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('show'),dur);}
+let toastLoadingMessage=null;
+function showToast(msg,dur=2800){const t=document.getElementById('toast');t.classList.remove('loading');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>{if(toastLoadingMessage)paintLoadingToast();else t.classList.remove('show');},dur);}
+function paintLoadingToast(){
+  const t=document.getElementById('toast'),spinner=document.createElement('span');
+  spinner.className='toast-spinner';
+  t.textContent='';t.append(spinner,toastLoadingMessage);t.classList.add('show','loading');
+}
+// Stays until the returned function is called. A toast shown meanwhile takes
+// over briefly (there is one toast element), then this one comes back.
+function showLoadingToast(msg){
+  toastLoadingMessage=msg;clearTimeout(toastTimer);paintLoadingToast();
+  return ()=>{
+    if(toastLoadingMessage!==msg)return;
+    toastLoadingMessage=null;
+    const t=document.getElementById('toast');
+    if(t.classList.contains('loading')){clearTimeout(toastTimer);t.classList.remove('show','loading');}
+  };
+}
 
 // ── Mobile Cloud Backend (Local / OpenAI / Anthropic picker) ─────
 // Connecting a cloud provider is a TWO-step persist: save the provider's
@@ -3363,6 +3492,9 @@ async function sendMobilePushTest(){
   finally{mobilePushBusy=false;await renderMobilePushPanel();}
 }
 // ── end phone notifications ──
+
+const askCharacterSelection = HwuiChatCore.installAskCharacter({ attachmentId: 'assistant-selection-attachment', getCharacterKey: () => mobileSelectedCharKey, getMessages: () => chatHistory, bodySelector: '.msg-wrap.ai .msg-bubble', composerId: 'user-text', getName: () => characterName, getChatKey: () => [mobileSelectedCharKey, mobileChatFilename].join('|') });
+// Avatar Mode temporarily retired; its shared implementation remains available for restoration.
 </script>
 </body>
 </html>

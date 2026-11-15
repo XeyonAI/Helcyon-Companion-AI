@@ -2,6 +2,12 @@ from flask import Blueprint, request, jsonify
 import os, json, re
 from user_config import load_user_config_section, save_user_config_section
 
+
+FREE_THEMES = {"claude", "gemini"}
+
+def _pro_only():
+    return jsonify({"error": "This feature is available in HWUI Pro.", "pro_required": True}), 403
+
 theme_bp = Blueprint('theme', __name__)
 
 # settings.json lives in the project root next to this module (same dir as app.py)
@@ -9,19 +15,14 @@ SETTINGS_FILE = os.path.join(os.path.dirname(__file__), "settings.json")
 
 THEMES_DIR = os.path.join(os.path.dirname(__file__), "themes")
 
-FREE_THEMES = {"claude", "gemini"}
-
-def _pro_only():
-    return jsonify({"error": "This feature is available in HWUI Pro.", "pro_required": True}), 403
-
 def get_active_theme_name():
-    """Get active theme name from settings.json, default to 'midnight'."""
+    """Get active theme name from settings.json, default to Free's Claude theme."""
     try:
         with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
             s = json.load(f)
-        return s.get("active_theme", "midnight")
+        return s.get("active_theme", "claude")
     except:
-        return "midnight"
+        return "claude"
 
 def set_active_theme_name(name):
     """Write active theme name to settings.json."""
@@ -89,11 +90,10 @@ def list_themes():
     """List all available theme files."""
     try:
         os.makedirs(THEMES_DIR, exist_ok=True)
-        on_disk = {f[:-4] for f in os.listdir(THEMES_DIR) if f.endswith('.css')}
-        themes = sorted(on_disk & FREE_THEMES)
+        themes = sorted(name for name in FREE_THEMES if os.path.isfile(os.path.join(THEMES_DIR, name + ".css")))
         active = get_active_theme_name()
         if active not in FREE_THEMES:
-            active = themes[0] if themes else 'claude'
+            active = themes[0] if themes else "claude"
         return jsonify({"themes": themes, "active": active})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
@@ -103,10 +103,10 @@ def switch_theme():
     """Switch active theme."""
     try:
         name = request.get_json().get("name", "").strip()
-        if not name or not re.match(r'^[\w\- ]+$', name):
-            return jsonify({"error": "Invalid theme name"}), 400
         if name not in FREE_THEMES:
             return _pro_only()
+        if not re.match(r'^[\w\- ]+$', name):
+            return jsonify({"error": "Invalid theme name"}), 400
         path = os.path.join(THEMES_DIR, f"{name}.css")
         if not os.path.exists(path):
             return jsonify({"error": f"Theme '{name}' not found"}), 404

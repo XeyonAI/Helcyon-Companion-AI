@@ -1,6 +1,6 @@
-# Helcyon-WebUI Free - Python dependencies for the main HWUI environment (venv\)
+# Helcyon-WebUI Pro - Python dependencies for the main HWUI environment (venv\)
 #
-# Recommended: run setup.bat instead of installing this
+# Recommended: run setup.bat (or setup-dev.bat on RTX 50-series) instead of installing this
 # file directly. The setup scripts create the virtual environment, install the right PyTorch
 # CUDA build for your GPU first, install this file, and verify every import.
 #
@@ -9,8 +9,13 @@
 # (setup.bat does this automatically), then run:  pip install -r requirements.txt
 # Listing it here could replace a working CUDA build with the generic PyPI one.
 #
-# Text-to-speech engines (Qwen3-TTS, F5, Chatterbox, XTTS, Kokoro) run as separate servers in their own environments. They are NOT installed by this file.
+# Text-to-speech engines (Qwen3-TTS, F5, Chatterbox, XTTS, Kokoro) and Voice Forge's generation
+# backends run as separate servers in their own environments. They are NOT installed by this
+# file. For the Python Qwen3-TTS-Fast service run setup-voice.bat. HWUI itself only needs the
+# audio packages below to decode/resample Voice Forge uploads (soundfile, librosa, numpy).
+# Voice Forge speed control additionally needs FFmpeg on PATH (see setup-voice.bat).
 #
+# Lower bounds are the versions this build was developed and tested against (Python 3.11).
 
 # Web server
 flask>=3.0
@@ -29,7 +34,7 @@ Pillow>=10.0
 faster-whisper>=1.0
 openai-whisper
 
-# Audio handling for optional speech and TTS integrations (soundfile, librosa, numpy, scipy)
+# Audio handling: Voice Forge reference upload decode/resample (soundfile, librosa, numpy, scipy)
 numpy
 scipy>=1.11
 soundfile>=0.12.1

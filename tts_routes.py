@@ -5,6 +5,9 @@ from log_privacy import redact  # spoken text stays out of logs unless diagnosti
 import requests
 from io import BytesIO
 import logging
+import math
+import shutil
+import subprocess
 import json
 import os
 import base64
@@ -12,13 +15,16 @@ import struct
 import re
 import threading
 import time
+import uuid
 import sys
 import tempfile
+import user_config
 from pathlib import Path
 from user_config import load_user_config_section, save_user_config_section
+from urllib.parse import quote
 
 from tts_path_config import apply_tts_path_overrides
-from qwentts_cpp_server import QWEN_FAST_TALKER_MAX_SEQ, QWENTTS_CPP_TALKER_MAX_SEQ
+from qwentts_cpp_server import QWEN_FAST_TALKER_MAX_SEQ
 
 apply_tts_path_overrides()
 
@@ -30,7 +36,6 @@ F5_SERVER_URL          = 'http://localhost:8003'
 XTTS_SERVER_URL        = 'http://localhost:8002'
 CHATTERBOX_SERVER_URL  = 'http://localhost:8004'
 QWEN_FAST_SERVER_URL   = 'http://127.0.0.1:8767'
-QWENTTS_CPP_SERVER_URL = 'http://127.0.0.1:8768'
 OMNIVOICE_SERVER_URL    = 'http://127.0.0.1:8001'
 DEFAULT_VOICE = 'Sol'
 SETTINGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'settings.json')
@@ -44,7 +49,6 @@ F5_VOICES_DIR = Path(os.getenv(
     os.path.join(os.getenv('HWUI_TTS_ROOT', r'C:\HWUI-TTS'), 'F5', 'voices'),
 ))
 QWENTTS_MAX_REFERENCE_BYTES = 20 * 1024 * 1024
-QWENTTS_QUANTIZATIONS = {'Q8_0', 'Q4_K_M', 'Q3_K_M'}
 QWEN_FAST_TALKER_QUANTIZATIONS = {'Q8_0', 'Q4_K_M'}
 # Per-chunk diagnostics. qwentts.cpp does not report why a generation stopped (EOS vs the
 # talker KV cache filling up), but the cap is exactly predictable (qwentts.cpp/src/
@@ -69,6 +73,23 @@ TTS_EMPTY_AUDIO_MIN_SECONDS = 0.1
 TTS_IMPLAUSIBLE_CHARS_PER_SECOND = 40
 TTS_EMPTY_AUDIO_RETRIES = 2
 _ref_frames_cache = {}
+# Independent process-level A/B switches; neither changes saved voice files.
+QWEN_ICL_TRAILING_SILENCE = os.getenv('HWUI_QWEN_ICL_TRAILING_SILENCE', '1') != '0'
+_qwen_registration_stamps = {}
+_qwen_registration_lock = threading.RLock()
+
+
+def _qwen_condition_reference(content, transcript):
+    """Append half a second in memory, keeping decoded samples at their original gain."""
+    if not QWEN_ICL_TRAILING_SILENCE or not transcript.strip():
+        return content
+    import numpy as np
+    import soundfile as sf
+    audio, rate = sf.read(BytesIO(content), dtype='float32', always_2d=True)
+    audio = np.concatenate((audio, np.zeros((rate // 2, audio.shape[1]), dtype=audio.dtype)))
+    output = BytesIO()
+    sf.write(output, audio, rate, format='WAV', subtype='FLOAT')
+    return output.getvalue()
 
 
 class _LiveStderrHandler(logging.StreamHandler):
@@ -161,21 +182,15 @@ def save_settings(data):
         return False
 
 
-
-
-
-
-
-
-
 def get_engine():
-    return get_settings().get('tts_engine', 'f5')
+    engine = get_settings().get('tts_engine', 'f5')
+    return 'none' if engine == 'qwentts-cpp' else engine
 
 def _qwen_speech_text(text):
     """Stop Qwen reading an all-caps "I AM" as the time "A.M.".
 
     The Python Qwen3-TTS-Fast service did this (normalise_text_for_qwen), but the native
-    qwentts.cpp server that now answers both Qwen engines speaks its input verbatim.
+    qwentts.cpp native server speaks its input verbatim.
     """
     return re.sub(r"\bI\s+AM\b", "I am", text)
 
@@ -187,8 +202,6 @@ def get_server_url():
         return CHATTERBOX_SERVER_URL
     elif engine == 'qwen-fast':
         return QWEN_FAST_SERVER_URL
-    elif engine == 'qwentts-cpp':
-        return QWENTTS_CPP_SERVER_URL
     elif engine == 'omnivoice':
         return OMNIVOICE_SERVER_URL
     else:
@@ -229,10 +242,6 @@ def _f5_local_voices():
     except OSError as exc:
         logging.error(f'F5 voice scan failed in {F5_VOICES_DIR}: {exc}')
         return []
-
-
-
-
 
 
 def _generate_omnivoice(text, voice, language='English'):
@@ -279,7 +288,7 @@ def _generate_omnivoice(text, voice, language='English'):
     return Path(output_path).read_bytes()
 
 
-def _qwentts_registered_voice_names(server_url=QWENTTS_CPP_SERVER_URL):
+def _qwentts_registered_voice_names(server_url=QWEN_FAST_SERVER_URL):
     response = requests.get(f'{server_url}/v1/audio/voices', timeout=5)
     if response.status_code != 200:
         raise RuntimeError(_qwentts_error_message(response, f'voice listing returned {response.status_code}'))
@@ -290,16 +299,30 @@ def _qwentts_registered_voice_names(server_url=QWENTTS_CPP_SERVER_URL):
     }
 
 
-def _ensure_qwentts_voice_registered(voice, server_url=QWENTTS_CPP_SERVER_URL):
-    if voice in _qwentts_registered_voice_names(server_url):
-        return
+def _ensure_qwentts_voice_registered(voice, server_url=QWEN_FAST_SERVER_URL):
+    # Serialize provenance checks and replacement of an old in-memory registration.
+    with _qwen_registration_lock:
+        return _register_qwentts_voice(voice, server_url)
+
+
+def _register_qwentts_voice(voice, server_url):
+    names = _qwentts_registered_voice_names(server_url)
 
     wav_path = _qwentts_voice_files(voice)
     if wav_path is None:
+        if voice in names:  # Server-owned voice with no local reference to condition.
+            return
         raise FileNotFoundError(f'Voice reference not found: {voice}.wav')
 
     transcript_path = wav_path.with_suffix('.txt')
     transcript = transcript_path.read_text(encoding='utf-8').strip() if transcript_path.is_file() else ''
+    key = (server_url, voice)
+    stamp = (str(wav_path), wav_path.stat().st_mtime_ns, wav_path.stat().st_size,
+             transcript, QWEN_ICL_TRAILING_SILENCE)
+    if voice in names and (_qwen_registration_stamps.get(key) == stamp or
+                          ((not transcript or not QWEN_ICL_TRAILING_SILENCE)
+                           and key not in _qwen_registration_stamps)):
+        return
     spk_path = wav_path.with_suffix('.spk')
     rvq_path = wav_path.with_suffix('.rvq')
     payload = {'name': voice}
@@ -313,12 +336,14 @@ def _ensure_qwentts_voice_registered(voice, server_url=QWENTTS_CPP_SERVER_URL):
     else:
         if wav_path.stat().st_size > QWENTTS_MAX_REFERENCE_BYTES:
             raise ValueError(f'{wav_path.name} is too large for qwentts.cpp voice registration')
-        payload['wav_b64'] = base64.b64encode(wav_path.read_bytes()).decode('ascii')
+        payload['wav_b64'] = base64.b64encode(
+            _qwen_condition_reference(wav_path.read_bytes(), transcript)).decode('ascii')
         source = 'reference WAV'
 
     response = requests.post(f'{server_url}/v1/audio/voices', json=payload, timeout=120)
     if response.status_code != 200:
         raise RuntimeError(_qwentts_error_message(response, f'voice registration returned {response.status_code}'))
+    _qwen_registration_stamps[key] = stamp
     clone_mode = 'ICL' if transcript else 'x-vector only'
     logging.info(f'qwentts.cpp registered voice {voice!r} from {source} ({clone_mode})')
 
@@ -397,8 +422,8 @@ def save_voice_groups():
 def get_tts_engine():
     settings = get_settings()
     return jsonify({
-        'engine': settings.get('tts_engine', 'f5'),
-        'qwentts_cpp_quantization': settings.get('qwentts_cpp_quantization', 'Q8_0'),
+        'engine': 'none' if settings.get('tts_engine') == 'qwentts-cpp' else settings.get('tts_engine', 'f5'),
+        'retired_engine': settings.get('tts_engine') == 'qwentts-cpp',
         'qwen_fast_talker_quantization': settings.get('qwen_fast_talker_quantization', 'Q8_0'),
     })
 
@@ -406,11 +431,8 @@ def get_tts_engine():
 def set_tts_engine():
     data = request.json or {}
     engine = data.get('engine', 'f5')
-    if engine not in ('f5', 'xtts', 'chatterbox', 'qwen-fast', 'qwentts-cpp', 'omnivoice', 'none'):
+    if engine not in ('f5', 'xtts', 'chatterbox', 'qwen-fast', 'omnivoice', 'none'):
         return jsonify({'error': 'Invalid engine'}), 400
-    quantization = str(data.get('qwentts_cpp_quantization', 'Q8_0')).upper()
-    if quantization not in QWENTTS_QUANTIZATIONS:
-        return jsonify({'error': 'Invalid qwentts.cpp quantization'}), 400
     current_settings = get_settings()
     qwen_fast_quantization = str(
         data.get('qwen_fast_talker_quantization', current_settings.get('qwen_fast_talker_quantization', 'Q8_0'))
@@ -419,14 +441,12 @@ def set_tts_engine():
         return jsonify({'error': 'Invalid qwen-fast talker quantization'}), 400
     if not save_settings({
         'tts_engine': engine,
-        'qwentts_cpp_quantization': quantization,
         'qwen_fast_talker_quantization': qwen_fast_quantization,
     }):
         return jsonify({'error': 'Could not save TTS settings'}), 500
     logging.info(f"TTS engine set to: {engine}")
     return jsonify({
         'engine': engine,
-        'qwentts_cpp_quantization': quantization,
         'qwen_fast_talker_quantization': qwen_fast_quantization,
     })
 
@@ -475,6 +495,11 @@ def _choose_tts_seed(data, default_seed=None, default_source='server_default'):
 
 def _qwentts_sidecars_fresh(wav_path, transcript_path):
     """True when pre-encoded .spk/.rvq sidecars are at least as new as the wav and transcript."""
+    # Timestamps prove freshness, not whether the codec saw trailing silence.
+    # Preserve legacy files, but never trust their unknown conditioning for ICL.
+    if (QWEN_ICL_TRAILING_SILENCE and transcript_path.is_file()
+            and transcript_path.read_text(encoding='utf-8').strip()):
+        return False
     spk_path, rvq_path = wav_path.with_suffix('.spk'), wav_path.with_suffix('.rvq')
     if not (spk_path.is_file() and rvq_path.is_file()):
         return False
@@ -489,7 +514,9 @@ def _qwentts_reference_frames(voice):
     """(frames, source) of reference codes the native server holds for `voice` in ICL mode, or
     (None, reason) when it cannot be known exactly. Mirrors how the server derives them:
     pre-encoded .rvq -> bytes*8 / (16 codebooks * 11 bits); otherwise the wav resampled to
-    24 kHz (ceil(24000*n/sr)) and floored to whole 1920-sample frames."""
+    24 kHz (ceil(24000*n/sr)) and floored to whole 1920-sample frames. When
+    conditioning is enabled, n includes the source-rate half-second zero tail;
+    legacy sidecars are bypassed by the same policy used for registration."""
     wav_path = _qwentts_voice_files(voice)
     if wav_path is None:
         return None, 'voice_files_missing'
@@ -500,7 +527,8 @@ def _qwentts_reference_frames(voice):
             return None, 'no_icl_reference'   # x-vector-only clone: prompt length depends on text tokens
         fresh = _qwentts_sidecars_fresh(wav_path, transcript_path)
         rvq_path = wav_path.with_suffix('.rvq')
-        stamp = (str(wav_path), wav_path.stat().st_mtime, rvq_path.stat().st_mtime if fresh else None)
+        stamp = (str(wav_path), wav_path.stat().st_mtime_ns, wav_path.stat().st_size,
+                 rvq_path.stat().st_mtime_ns if fresh else None, QWEN_ICL_TRAILING_SILENCE)
         if stamp in _ref_frames_cache:
             return _ref_frames_cache[stamp]
         if fresh:
@@ -515,6 +543,8 @@ def _qwentts_reference_frames(voice):
                 import wave
                 with wave.open(str(wav_path), 'rb') as wav:
                     n_in, sample_rate = wav.getnframes(), wav.getframerate()
+            if QWEN_ICL_TRAILING_SILENCE:
+                n_in += sample_rate // 2
             n_24k = -(-QWEN_SAMPLE_RATE * n_in // sample_rate)
             result = (n_24k // QWEN_FRAME_SAMPLES, 'wav')
         _ref_frames_cache[stamp] = result
@@ -533,7 +563,7 @@ def _qwen_generation_budget(engine, voice):
     """(frames, basis, talker_max_seq, ref_frames): the exact number of frames the server can generate
     for this voice before its talker cache ends the utterance; frames is None (with the reason in
     basis) when it cannot be known exactly."""
-    max_seq = QWEN_FAST_TALKER_MAX_SEQ if engine == 'qwen-fast' else QWENTTS_CPP_TALKER_MAX_SEQ
+    max_seq = QWEN_FAST_TALKER_MAX_SEQ
     ref_frames, source = _qwentts_reference_frames(voice)
     if ref_frames is None:
         return None, source, max_seq, None
@@ -643,7 +673,7 @@ def generate_tts():
         if engine == 'omnivoice':
             audio_data = BytesIO(_generate_omnivoice(text, voice, data.get('language', 'English')))
             return send_file(audio_data, mimetype='audio/wav', as_attachment=False, download_name='tts_output.wav')
-        elif engine in ('qwen-fast', 'qwentts-cpp'):
+        elif engine == 'qwen-fast':
             try:
                 seed, seed_source = _choose_tts_seed(data)
             except ValueError as exc:
@@ -799,7 +829,7 @@ def get_voices():
     """Get available voices from active TTS server"""
     engine = get_engine()
     try:
-        if engine in ('qwen-fast', 'qwentts-cpp'):
+        if engine == 'qwen-fast':
             server_url = get_server_url()
             voices = [{"name": name, "label": name} for name in _qwentts_local_voices()]
             if not voices:
@@ -846,10 +876,6 @@ def get_voices():
 # --------------------------------------------------
 # VOICE FORGE (experimental, Qwen-only and isolated from normal TTS routes)
 # --------------------------------------------------
-def _pro_only():
-    return jsonify({"error": "This feature is available in HWUI Pro.", "pro_required": True}), 403
-
-
 @tts_bp.route('/voice-forge/settings', methods=['GET'])
 def get_voice_forge_settings():
     return _pro_only()
@@ -860,19 +886,24 @@ def save_voice_forge_settings():
     return _pro_only()
 
 
-
-
-
-
-
-
 @tts_bp.route('/voice-forge/templates', methods=['GET', 'POST', 'DELETE'])
 def voice_forge_templates():
     return _pro_only()
 
 
+# --- Voice Forge session: the page restores exactly as it was left -----------------
+# Fields are whitelisted and clamped; uploaded reference audio is kept in a small
+# folder beside voice_forge.json so a restart or a different browser sees the same page.
 
 
+@tts_bp.route('/voice-forge/session', methods=['GET', 'PUT', 'DELETE'])
+def voice_forge_session():
+    return _pro_only()
+
+
+@tts_bp.route('/voice-forge/session/upload/<slot>', methods=['GET', 'PUT', 'DELETE'])
+def voice_forge_session_upload(slot):
+    return _pro_only()
 
 
 @tts_bp.route('/voice-forge/export', methods=['POST'])
@@ -894,8 +925,6 @@ def get_voice_forge_reference():
 @tts_bp.route('/voice-forge/voice', methods=['DELETE'])
 def delete_voice_forge_voice():
     return _pro_only()
-
-
 
 
 @tts_bp.route('/voice-forge/blend', methods=['POST'])
@@ -934,7 +963,7 @@ def warmup_tts():
         import threading
         def _warmup():
             try:
-                if engine in ('qwen-fast', 'qwentts-cpp'):
+                if engine == 'qwen-fast':
                     _ensure_qwentts_voice_registered(voice, server_url)
                     response = requests.post(
                         f'{server_url}/v1/audio/speech',
@@ -975,7 +1004,7 @@ def tts_status():
             return jsonify({'status': 'online' if response.status_code == 200 else 'error', 'engine': engine,
                             'url': OMNIVOICE_SERVER_URL, 'gpu': 'OmniVoice demo'})
         server_url = get_server_url()
-        status_path = '/health' if engine in ('qwen-fast', 'qwentts-cpp') else '/status'
+        status_path = '/health' if engine == 'qwen-fast' else '/status'
         response = requests.get(f'{server_url}{status_path}', timeout=2)
         if response.status_code == 200:
             data = response.json()
@@ -984,8 +1013,7 @@ def tts_status():
                 'engine': engine,
                 'url': server_url,
                 'gpu': data.get('gpu', 'unknown'),
-                'quantization': ('Q8_0' if engine == 'qwen-fast' else get_settings().get('qwentts_cpp_quantization'))
-                                if engine in ('qwen-fast', 'qwentts-cpp') else None,
+                'quantization': 'Q8_0' if engine == 'qwen-fast' else None,
             })
         else:
             return jsonify({'status': 'error', 'engine': engine}), 503

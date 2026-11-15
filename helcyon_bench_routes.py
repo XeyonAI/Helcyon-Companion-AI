@@ -17,13 +17,14 @@ from helcyon_bench_adapter import (
     rename_model_alias,
     update_prompt_pack,
 )
-
-
-helcyon_bench_bp = Blueprint("helcyon_bench", __name__)
+from chat_routes import _parse_chat_file
 
 
 def _pro_only():
     return jsonify({"error": "This feature is available in HWUI Pro.", "pro_required": True}), 403
+
+
+helcyon_bench_bp = Blueprint("helcyon_bench", __name__)
 
 
 @helcyon_bench_bp.route("/api/helcyon-bench/prompt-packs", methods=["GET"])

@@ -820,6 +820,7 @@
       ...(msg.thinking ? { thinking: msg.thinking } : {}),
       ...(msg.message_kind ? { message_kind: msg.message_kind } : {}),
       ...(msg.checkin_id ? { checkin_id: msg.checkin_id } : {}),
+      ...(msg.role === 'user' && normalizeAssistantSelection(msg.assistant_selection) ? { assistant_selection: normalizeAssistantSelection(msg.assistant_selection) } : {}),
       ...(msg.exclude_from_context === true ? { exclude_from_context: true } : {}),
       ...(reaction ? { reaction } : {}),
       ...(msg.hasImage ? { hasImage: true } : {}),
@@ -867,6 +868,7 @@
     if (msg.thinking) mapped.thinking = msg.thinking;
     if (msg.message_kind) mapped.message_kind = msg.message_kind;
     if (msg.checkin_id) mapped.checkin_id = msg.checkin_id;
+    if (msg.role === 'user' && normalizeAssistantSelection(msg.assistant_selection)) mapped.assistant_selection = normalizeAssistantSelection(msg.assistant_selection);
     if (msg.exclude_from_context === true) mapped.exclude_from_context = true;
     const reaction = normalizeReaction(msg.reaction) || reactionOutput.reaction;
     if (reaction) mapped.reaction = reaction;
@@ -915,9 +917,10 @@
       }
     }
     return chatForSend.map((msg, i) => {
-      const metadata = msg.exclude_from_context === true
-        ? { exclude_from_context: true }
-        : {};
+      const metadata = {
+        ...(msg.exclude_from_context === true ? { exclude_from_context: true } : {}),
+        ...(msg.role === 'user' && normalizeAssistantSelection(msg.assistant_selection) ? { assistant_selection: normalizeAssistantSelection(msg.assistant_selection) } : {}),
+      };
       if (Array.isArray(msg.content)) {
         if (i === lastImageIdx) {
           return { role: msg.role, content: msg.content, ...metadata }; // Keep the most recent image message intact
@@ -927,7 +930,7 @@
           return {
             role: msg.role,
             content: textOnly || '[image]',
-            ...(msg.exclude_from_context === true ? { exclude_from_context: true } : {})
+            ...metadata
           };
         }
       }
@@ -962,9 +965,10 @@
       : '';
     const remainingHistory = loadedChat.filter((_msg, i) => i !== lastAssistantIdx);
     const conversationHistory = remainingHistory.filter(msg => !msg.hidden).map(msg => {
-      const metadata = msg.exclude_from_context === true
-        ? { exclude_from_context: true }
-        : {};
+      const metadata = {
+        ...(msg.exclude_from_context === true ? { exclude_from_context: true } : {}),
+        ...(msg.role === 'user' && normalizeAssistantSelection(msg.assistant_selection) ? { assistant_selection: normalizeAssistantSelection(msg.assistant_selection) } : {}),
+      };
       if (Array.isArray(msg.content)) {
         const textOnly = msg.content.filter(p => p.type === 'text').map(p => p.text).join(' ');
         return { role: msg.role, content: textOnly || '[image]', ...metadata };
@@ -1159,6 +1163,21 @@
     delete element._hwuiStreamingSource;
   }
 
+  // Diagnostic fields sent with End Session: how it was triggered, never content.
+  const pageInstanceId = Math.random().toString(16).slice(2, 14);
+  function sessionMemoryInitiator(source, event) {
+    const doc = root.document || {};
+    return {
+      source,
+      trusted: event ? event.isTrusted === true : null,
+      input: !event ? 'no-event' : (event.pointerType || (event.detail === 0 ? 'keyboard-or-script' : 'pointer')),
+      visibility: doc.visibilityState || 'unknown',
+      page_id: pageInstanceId,
+    };
+  }
+
+  const REACTION_PAINT_TIMEOUT_MS = 250;
+
   function waitForReactionPaint() {
     // Two frames give the newly attached badge a paint before answer rendering,
     // including when transport coalesces the prelude and first text chunk.
@@ -1166,10 +1185,14 @@
     if (!root.requestAnimationFrame || root.document.hidden) return Promise.resolve();
     return new Promise(resolve => {
       const finish = () => {
+        root.clearTimeout(frameTimeout);
         root.document.removeEventListener('visibilitychange', onVisibility);
         resolve();
       };
       const onVisibility = () => { if (root.document.hidden) finish(); };
+      // This wait sits inside the stream reader: if frames stop on a page that
+      // still reports visible, the whole reply would otherwise queue behind it.
+      const frameTimeout = root.setTimeout(finish, REACTION_PAINT_TIMEOUT_MS);
       root.document.addEventListener('visibilitychange', onVisibility);
       root.requestAnimationFrame(() => root.requestAnimationFrame(finish));
     });
@@ -1263,13 +1286,661 @@
 
   // For bodies sent without fetch (navigator.sendBeacon cannot set headers).
   function withProject(body) {
+    if (root.HwuiConversationManagement) body = root.HwuiConversationManagement.withRevision(body);
     const project = currentProject();
     return project === undefined ? body : Object.assign({}, body, { hwui_project: project || '' });
   }
 
   if (root.window === root) installProjectScope(root);
 
+  // ── Streaming scroll follow ─────────────────────────────────────────────
+  // A streamed reply follows the newest text only while the reader stays at
+  // the bottom. Scrolling up (wheel, touch, keys, scrollbar drag) releases
+  // it so earlier messages can be read mid-stream; scrolling back to the
+  // bottom resumes following. Only user input decides: scroll events from the
+  // follower itself or from re-rendering the bubble never release it.
+  // getRoot() returns the element that currently owns vertical scrolling
+  // (desktop switches between #chat and the document).
+  const STREAM_FOLLOW_SLACK_PX = 48;
+  const STREAM_FOLLOW_INPUT_MS = 800;
+  const STREAM_FOLLOW_UP_KEYS = new Set(['ArrowUp', 'PageUp', 'Home']);
+  const STREAM_FOLLOW_NAV_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
+
+  function createStreamScrollFollower(getRoot) {
+    const doc = root.document && root.document.addEventListener ? root.document : null;
+    let following = true;
+    let pointerHeld = false;
+    let lastInputAt = 0;
+    const now = () => Date.now();
+    const distanceFromBottom = (el) => el.scrollHeight - el.clientHeight - el.scrollTop;
+    const isEditable = (target) => !!(target && (target.isContentEditable
+      || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName || '')));
+
+    const onWheel = (event) => {
+      lastInputAt = now();
+      if (event.deltaY < 0) following = false;
+    };
+    const onInput = () => { lastInputAt = now(); };
+    const onPointerDown = () => { pointerHeld = true; lastInputAt = now(); };
+    const onPointerUp = () => { pointerHeld = false; lastInputAt = now(); };
+    const onKeyDown = (event) => {
+      if (isEditable(event.target) || !STREAM_FOLLOW_NAV_KEYS.has(event.key)) return;
+      lastInputAt = now();
+      if (STREAM_FOLLOW_UP_KEYS.has(event.key)) following = false;
+    };
+    const onScroll = (event) => {
+      if (!pointerHeld && now() - lastInputAt > STREAM_FOLLOW_INPUT_MS) return;
+      const scrollRoot = getRoot();
+      if (!scrollRoot) return;
+      const isDocumentRoot = scrollRoot === doc.scrollingElement || scrollRoot === doc.documentElement;
+      if (event.target !== scrollRoot && !(isDocumentRoot && event.target === doc)) return;
+      following = distanceFromBottom(scrollRoot) <= STREAM_FOLLOW_SLACK_PX;
+    };
+
+    const listeners = [
+      ['wheel', onWheel], ['touchstart', onInput], ['touchmove', onInput],
+      ['touchend', onInput], ['pointerdown', onPointerDown], ['pointerup', onPointerUp],
+      ['pointercancel', onPointerUp], ['keydown', onKeyDown], ['scroll', onScroll],
+    ];
+    const options = { capture: true, passive: true };
+    if (doc) listeners.forEach(([type, fn]) => doc.addEventListener(type, fn, options));
+
+    return {
+      // Keep the newest text in view unless the user has scrolled away.
+      follow() {
+        if (!following) return;
+        const scrollRoot = getRoot();
+        if (scrollRoot) scrollRoot.scrollTop = scrollRoot.scrollHeight;
+      },
+      isFollowing: () => following,
+      dispose() {
+        if (doc) listeners.forEach(([type, fn]) => doc.removeEventListener(type, fn, options));
+      },
+    };
+  }
+
+  function normalizeAssistantSelection(value) {
+    if (!value || value.source_role !== 'assistant' || typeof value.text !== 'string' || !value.text.trim()) return null;
+    const selection = { source_role: 'assistant', text: value.text };
+    for (const key of ['source_message_id', 'character_key', 'character_name']) {
+      if (typeof value[key] === 'string' && value[key].trim()) selection[key] = value[key];
+    }
+    return selection;
+  }
+
+  // Compact reference card. Preview is bounded; the snapshot in metadata is not.
+  function renderAssistantSelection(host, value, onRemove) {
+    const selection = normalizeAssistantSelection(value);
+    if (!selection || !host) return null;
+    const card = document.createElement('div');
+    card.className = 'assistant-selection-card';
+    card.style.cssText = 'display:inline-flex;vertical-align:top;align-items:flex-start;gap:6px;width:fit-content;min-width:0;max-width:min(280px,100%);box-sizing:border-box;padding:7px 8px;margin:4px 0;border:1px solid var(--sidebar-border,var(--border,#444));border-radius:9px;background:var(--container-bg,var(--surface,var(--bg,#20242b)));color:var(--text-color,var(--text,#eee));font-size:11px;line-height:1.35;text-align:left;';
+    const copy = document.createElement('div');
+    copy.style.cssText = 'display:flex;flex-direction:column-reverse;gap:4px;min-width:0;';
+    const label = document.createElement('div');
+    label.textContent = 'Selection from ' + (selection.character_name || 'assistant') + '’s earlier response';
+    label.style.cssText = 'font-size:10px;font-weight:400;opacity:.6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+    const preview = document.createElement('div');
+    preview.textContent = selection.text.replace(/\s+/g, ' ').slice(0, 180) + (selection.text.length > 180 ? '…' : '');
+    preview.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+    copy.appendChild(label);
+    copy.appendChild(preview);
+    card.appendChild(copy);
+    if (onRemove) {
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = '×';
+      remove.setAttribute('aria-label', 'Remove quotation');
+      remove.title = 'Remove quotation';
+      remove.style.cssText = 'flex-shrink:0;background:transparent;color:inherit;opacity:.65;border:0;border-radius:4px;padding:2px 4px;font-size:15px;line-height:1;cursor:pointer;';
+      remove.addEventListener('click', onRemove);
+      card.appendChild(remove);
+    }
+    host.appendChild(card);
+    return card;
+  }
+
+  // Shared selection action, with one removable reference attached to the draft.
+  function installAskCharacter({ bodySelector, composerId, attachmentId, getName, getChatKey, getCharacterKey, getMessages }) {
+    const doc = document;
+    const button = doc.createElement('button');
+    button.type = 'button';
+    button.className = 'ask-character-selection';
+    button.hidden = true;
+    button.style.cssText = 'display:none;position:fixed;z-index:10050;padding:7px 12px;border-radius:8px;border:1px solid var(--sidebar-border,var(--border,#555));background:var(--container-bg,var(--bg,#20242b));color:var(--text-color,var(--text,#eee));box-shadow:0 3px 12px #0005;font:inherit;font-size:13px;cursor:pointer;max-width:calc(100vw - 16px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+    doc.body.appendChild(button);
+    let pending = null;
+    let attached = null;
+    const host = doc.getElementById(attachmentId);
+    function clear() {
+      attached = null;
+      host.replaceChildren();
+      host.hidden = true;
+      host.style.display = 'none';
+    }
+    function get() {
+      if (attached && attached.key !== getChatKey()) clear();
+      return attached ? { ...attached.selection } : null;
+    }
+    clear();
+    const hide = () => { pending = null; button.hidden = true; button.style.display = 'none'; };
+    const element = node => node && (node.nodeType === 1 ? node : node.parentElement);
+    const excluded = node => element(node)?.closest('input,textarea,button,select,[contenteditable],.msg-action-bar,.copy-btn');
+    function update() {
+      const selection = doc.getSelection();
+      if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return hide();
+      const range = selection.getRangeAt(0);
+      const body = element(range.startContainer)?.closest(bodySelector);
+      if (!body || !doc.getElementById('chat').contains(body) ||
+          !body.contains(range.endContainer) || excluded(range.startContainer) || excluded(range.endContainer)) return hide();
+      // Reject selections spanning embedded controls, including code-copy buttons.
+      if (Array.from(body.querySelectorAll('button,input,textarea,select,[contenteditable]')).some(el => range.intersectsNode(el))) return hide();
+      const text = selection.toString();
+      if (!text.trim()) return hide();
+      const rect = range.getBoundingClientRect();
+      if (!rect.width && !rect.height) return hide();
+      pending = { text, body, key: getChatKey() };
+      button.textContent = 'Ask ' + (getName() || 'Character');
+      button.hidden = false;
+      button.style.display = 'block';
+      const size = button.getBoundingClientRect();
+      button.style.left = Math.max(8, Math.min(rect.left, innerWidth - size.width - 8)) + 'px';
+      button.style.top = Math.max(8, Math.min(rect.top >= size.height + 16 ? rect.top - size.height - 8 : rect.bottom + 8, innerHeight - size.height - 8)) + 'px';
+    }
+    button.addEventListener('pointerdown', event => event.preventDefault());
+    button.addEventListener('click', () => {
+      if (!pending || pending.key !== getChatKey() || !pending.body.isConnected) return hide();
+      const input = doc.getElementById(composerId);
+      if (!input || input.disabled || input.readOnly) return hide();
+      const sourceId = pending.body.closest('[data-message-id]')?.dataset.messageId;
+      const source = (getMessages() || []).find(message => sourceId && message.message_id === sourceId && message.role === 'assistant');
+      const selection = normalizeAssistantSelection({
+        source_role: 'assistant', text: pending.text,
+        source_message_id: source?.message_id || sourceId,
+        character_name: source?.speaker || getName(), character_key: getCharacterKey(),
+      });
+      clear();
+      attached = { key: pending.key, selection };
+      renderAssistantSelection(host, selection, () => { clear(); input.focus(); });
+      host.hidden = false;
+      host.style.display = 'block';
+      hide();
+      doc.getSelection()?.removeAllRanges();
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    });
+    doc.addEventListener('selectionchange', update);
+    doc.addEventListener('pointerup', event => {
+      if (!button.contains(event.target)) {
+        if (element(event.target)?.closest(bodySelector)) update();
+        else hide();
+      }
+    });
+    doc.addEventListener('pointerdown', event => { if (!button.contains(event.target)) hide(); });
+    doc.addEventListener('change', hide);
+    doc.addEventListener('keydown', event => { if (event.key === 'Escape') hide(); });
+    doc.addEventListener('scroll', hide, true);
+    window.addEventListener('resize', hide);
+    // Chat replacement and character changes invalidate a captured excerpt.
+    new MutationObserver(() => {
+      if (pending && (pending.key !== getChatKey() || !pending.body.isConnected)) hide();
+      get();
+    }).observe(doc.getElementById('chat'), { childList: true, subtree: true });
+    return { hide, get, clear };
+  }
+
+  function installAvatarVideoLoop(video, onFailure, secondVideo) {
+    const layers = secondVideo ? [video, secondVideo] : [video];
+    let active = video, standby = secondVideo || null;
+    let start = 0, end = 0, mode = 'simple', seconds = 0.5;
+    let generation = 0, lifecycle = 0, playAttempt = 0, blending = false, incomingPlaying = false, preloadFailed = false;
+    let deferredPlay = false, deferredReload = false, visibilityEpoch = 0;
+    const pageHidden = () => !!(root.document && root.document.hidden);
+    layers.forEach(el => { el.muted = true; el.defaultMuted = true; el.playsInline = true; });
+    function seek(el) {
+      if (el && Number.isFinite(el.duration)) el.currentTime = Math.max(0, Math.min(start, Math.max(0, el.duration - 0.01)));
+    }
+    function play(el, required) {
+      const ticket = lifecycle, attempt = ++playAttempt, visibilityTicket = visibilityEpoch;
+      function rejected(error) {
+        if (ticket !== lifecycle || attempt !== playAttempt || el.hidden) return;
+        if (required && el === active && (pageHidden() || visibilityTicket !== visibilityEpoch || error?.name === 'AbortError')) {
+          deferredPlay = true;
+          if (!pageHidden() && visibilityTicket !== visibilityEpoch) resume();
+        } else if (required && el === active && onFailure) onFailure();
+        else if (!required) { preloadFailed = true; blending = false; el.style.opacity = '0'; }
+      }
+      try {
+        Promise.resolve(el.play()).catch(rejected);
+      } catch (error) { rejected(error); }
+    }
+    function prepareStandby() {
+      if (!standby) return;
+      standby.pause(); standby.style.opacity = '0'; standby.style.zIndex = '2';
+      incomingPlaying = false; blending = false; seek(standby);
+    }
+    function tick(ticket) {
+      if (ticket !== generation || active.hidden || active.paused) return;
+      const length = end - start;
+      const fade = mode === 'crossfade' && standby && !preloadFailed ? Math.min(seconds, length / 2) : 0;
+      if (fade > 0 && active.currentTime >= end - fade && active.currentTime < end && !blending && standby.readyState >= 2 && !standby.seeking && Math.abs(standby.currentTime - start) < 0.08) {
+        blending = true; incomingPlaying = false; play(standby, false);
+      }
+      if (blending && incomingPlaying && standby.readyState >= 2) {
+        const opacity = Math.max(0, Math.min(1, (active.currentTime - (end - fade)) / fade));
+        standby.style.opacity = String(opacity);
+      }
+      if (end > start && active.currentTime >= end - 0.025) {
+        if (blending && incomingPlaying && standby.readyState >= 2) {
+          const old = active; active = standby; standby = old;
+          active.style.opacity = '1'; active.style.zIndex = '1';
+          prepareStandby();
+        } else { seek(active); prepareStandby(); }
+      }
+      root.requestAnimationFrame(() => tick(ticket));
+    }
+    layers.forEach(el => {
+      el.addEventListener('loadedmetadata', () => seek(el));
+      el.addEventListener('playing', () => { if (el === standby && blending) incomingPlaying = true; });
+      el.addEventListener('play', () => {
+        if (el === active && !el.hidden) { const ticket = ++generation; root.requestAnimationFrame(() => tick(ticket)); }
+      });
+      el.addEventListener('ended', () => {
+        if (el === active && !el.hidden) { seek(active); prepareStandby(); play(active, true); }
+      });
+      el.addEventListener('error', () => {
+        if (el.hidden) return;
+        if (el === active && pageHidden()) { deferredReload = true; deferredPlay = true; }
+        else if (el === active) { if (onFailure) onFailure(); }
+        else { preloadFailed = true; blending = false; el.style.opacity = '0'; }
+      });
+    });
+    function resume() {
+      if (pageHidden() || active.hidden || !active.getAttribute('src')) return;
+      if (deferredReload) { deferredReload = false; active.load(); }
+      if (deferredPlay || active.paused) { deferredPlay = false; play(active, true); }
+    }
+    if (root.document) root.document.addEventListener('visibilitychange', () => {
+      if (pageHidden()) visibilityEpoch++; else resume();
+    });
+    if (root.addEventListener) {
+      root.addEventListener('blur', () => { visibilityEpoch++; });
+      root.addEventListener('focus', resume);
+    }
+    return {
+      show(src, trim, settings) {
+        const nextStart = Number(trim.start) || 0, nextEnd = Number(trim.end) || 0;
+        const nextMode = settings && settings.mode === 'crossfade' && secondVideo ? 'crossfade' : 'simple';
+        const value = Number(settings && settings.seconds);
+        const nextSeconds = Number.isFinite(value) && value >= 0.05 && value <= 2 ? value : 0.5;
+        const changed = active.getAttribute('src') !== src;
+        const optionsChanged = start !== nextStart || end !== nextEnd || mode !== nextMode || seconds !== nextSeconds;
+        start = nextStart; end = nextEnd; mode = nextMode; seconds = nextSeconds;
+        if (changed) {
+          generation++; lifecycle++; deferredPlay = false; deferredReload = false; layers.forEach(el => { el.pause(); el.hidden = true; });
+          active = video; standby = secondVideo || null; preloadFailed = false;
+          active.style.opacity = '1'; active.style.zIndex = '1'; active.muted = true; active.hidden = false;
+          active.src = src; active.load();
+        }
+        active.hidden = false; active.muted = true;
+        if (mode === 'crossfade' && standby) {
+          standby.hidden = false; standby.muted = true;
+          if (standby.getAttribute('src') !== src) { standby.src = src; standby.load(); preloadFailed = false; }
+          if (changed || optionsChanged) prepareStandby();
+        } else if (standby && !standby.hidden) {
+          standby.pause(); standby.hidden = true; standby.removeAttribute('src'); standby.load(); blending = false;
+        }
+        if (!changed && active.readyState >= 1 && (active.currentTime < start || active.currentTime >= end)) seek(active);
+        if ((changed || active.paused) && !pageHidden() && !deferredPlay) play(active, true);
+      },
+      hide() {
+        generation++; lifecycle++; blending = false; deferredPlay = false; deferredReload = false;
+        layers.forEach(el => { el.pause(); el.hidden = true; el.style.opacity = '0'; el.removeAttribute('src'); el.load(); });
+        active = video; standby = secondVideo || null;
+      }
+    };
+  }
+
+  // Move the existing live chat controls into a presentation shell, then put
+  // the same nodes back. No conversation or audio state is copied.
+  function installAvatarMode(options) {
+    // Temporarily retired. Keep the implementation below intact for restoration.
+    const avatarModeEnabled = false;
+    if (!avatarModeEnabled) return null;
+    const doc = root.document;
+    const chat = doc.getElementById('chat');
+    const input = doc.getElementById('input-area');
+    const anchor = doc.getElementById(options.anchorId);
+    const sourceImage = doc.getElementById(options.imageId);
+    const sourceName = doc.getElementById(options.nameId);
+    if (!chat || !input || !anchor || !sourceImage || !sourceName) return null;
+    const style = doc.createElement('style');
+    style.textContent = `
+      .avatar-mode-open {cursor:pointer;border:1px solid var(--border,#454545);background:var(--surface2,#222);color:var(--text,#eee);border-radius:8px;padding:7px 10px;font:inherit;white-space:nowrap}
+      .avatar-mode-overlay[hidden]{display:none!important}
+      .avatar-mode-overlay{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:center;padding:16px}
+      .avatar-mode-window{box-sizing:border-box;width:min(1200px,96vw);height:min(900px,94vh);min-width:min(420px,96vw);min-height:min(480px,94vh);max-width:96vw;max-height:94vh;resize:both;overflow:hidden;display:flex;flex-direction:column;gap:10px;background:var(--container-bg,#141414);color:var(--text,#eee);border:1px solid var(--sidebar-border,#333);border-radius:22px;padding:14px;box-shadow:0 20px 80px #000}
+      .avatar-mode-window.maximised{width:100%;height:100%;max-width:none;max-height:none;resize:none}
+      .avatar-mode-heading{display:flex;align-items:center;gap:10px;flex:none;min-height:38px}
+      .avatar-mode-heading strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:18px}
+      .avatar-mode-heading button{cursor:pointer;border:0;border-radius:8px;background:transparent;color:inherit;font-size:20px;padding:5px 9px}
+      .avatar-mode-heading button:hover{background:rgba(255,255,255,.1)}
+      .avatar-live-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;flex:none;font-size:12px}
+      .avatar-live-controls label{display:inline-flex;align-items:center;gap:6px;width:auto;margin:0;padding:0;color:inherit;white-space:nowrap}
+      .avatar-live-controls input[type="checkbox"]{flex:none;width:16px;height:16px;max-width:none;margin:0;padding:0}
+      .avatar-live-status{flex:1 1 100%;min-width:0;overflow-wrap:anywhere;color:var(--text-muted,#aaa);line-height:1.35}
+      .avatar-mode-stage{flex:0 1 52%;min-height:120px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:12px;background:var(--surface2,#202020);border-radius:16px;overflow:hidden}
+      .avatar-mode-stage img{display:block;width:100%;height:100%;min-height:0;object-fit:contain;border-radius:12px}
+      .avatar-mode-frame{position:relative;width:100%;height:100%;min-height:0;max-width:100%;overflow:hidden;border-radius:12px}
+      .avatar-mode-frame.framed{width:auto;aspect-ratio:var(--avatar-ratio)}
+      .avatar-mode-frame img,.avatar-studio-frame img,.avatar-mode-frame video,.avatar-studio-frame video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transform:translate(var(--avatar-x,0%),var(--avatar-y,0%)) scale(var(--avatar-zoom,1));transform-origin:center}
+      .avatar-mode-frame [hidden],.avatar-studio-frame [hidden],.avatar-studio-video-controls[hidden]{display:none!important}
+      .avatar-studio[hidden]{display:none!important}.avatar-studio{position:absolute;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;background:#000b;padding:12px}
+      .avatar-mode-window{position:relative}.avatar-studio-panel{width:min(760px,100%);max-height:100%;overflow:auto;box-sizing:border-box;background:var(--container-bg,#191919);border:1px solid var(--sidebar-border,#444);border-radius:16px;padding:16px;color:var(--text,#eee)}
+      .avatar-studio-panel h3{margin:0 0 10px}.avatar-studio-panel p{font-size:13px;margin:8px 0;color:var(--text-dim,#bbb)}
+      .avatar-studio-frame{position:relative;aspect-ratio:var(--avatar-ratio,1);width:min(100%,420px,var(--avatar-max-width,35vh));margin:10px auto;background:#101010;overflow:hidden;touch-action:none;cursor:grab;border:1px solid #555;border-radius:10px;box-sizing:border-box}
+      .avatar-studio-frame:active{cursor:grabbing}.avatar-studio-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}.avatar-studio-controls button,.avatar-studio-controls select{background:var(--surface2,#292929);border:1px solid #555;color:inherit;border-radius:8px;padding:8px;cursor:pointer}.avatar-studio-controls input[type=range]{flex:1;min-width:100px}.avatar-studio-error{color:#ffaaaa!important;min-height:1em}
+      .avatar-mode-status{flex:none;color:var(--text-dim,#bbb);font-size:13px}
+      .avatar-mode-status::before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:#777;margin-right:7px}
+      .avatar-mode-status.speaking::before{background:#29bd8c}
+      .avatar-mode-chat{flex:1;min-height:80px;overflow:hidden;display:flex;background:var(--chat-bg,#1b1b1b);border-radius:14px}
+      .avatar-mode-chat #chat{width:100%!important;height:100%!important;min-height:0!important;max-height:none!important;flex:1!important;margin:0!important;padding:14px!important;overflow-y:auto!important;box-sizing:border-box}
+      .avatar-mode-composer{flex:none;min-width:0}
+      .avatar-mode-composer #input-area{position:static!important;inset:auto!important;width:100%!important;max-width:none!important;padding:0!important;margin:0!important;pointer-events:auto!important;background:transparent!important}
+      .avatar-mode-composer #input-row{max-width:none!important;width:100%!important}
+      .avatar-mode-composer #image-preview-strip,.avatar-mode-composer #document-preview-strip,.avatar-mode-composer #reply-readiness{max-width:100%!important}
+      @media(max-width:600px){.avatar-mode-overlay{padding:0}.avatar-mode-window{width:100%;height:100%;min-width:0;min-height:0;max-width:none;max-height:none;resize:none;border-radius:0;padding:8px;padding-top:max(8px,env(safe-area-inset-top));padding-bottom:max(8px,env(safe-area-inset-bottom))}.avatar-mode-stage{flex-basis:40%;min-height:110px}.avatar-mode-heading strong{font-size:16px}.avatar-mode-composer #ptt-btn,.avatar-mode-composer #ptt-send-btn{height:42px}}
+    `;
+    doc.head.appendChild(style);
+    let openButton = options.openButtonId && doc.getElementById(options.openButtonId);
+    if (!openButton) {
+      openButton = doc.createElement('button');
+      openButton.type = 'button'; openButton.className = 'avatar-mode-open';
+      openButton.textContent = '▣ Avatar Mode'; openButton.setAttribute('aria-label', 'Open Avatar Mode');
+      anchor.appendChild(openButton);
+    }
+    const overlay = doc.createElement('div');
+    overlay.className = 'avatar-mode-overlay'; overlay.hidden = true;
+    overlay.innerHTML = '<section class="avatar-mode-window" role="dialog" aria-modal="true" aria-label="Avatar Mode"><header class="avatar-mode-heading"><strong></strong><span class="avatar-mode-tts"></span><button type="button" class="avatar-studio-open" aria-label="Open Avatar Studio" title="Avatar Studio">⚙</button><button type="button" class="avatar-mode-max" aria-label="Maximise Avatar Mode" title="Maximise">□</button><button type="button" class="avatar-mode-close" aria-label="Close Avatar Mode" title="Close">×</button></header><div class="avatar-mode-stage"><div class="avatar-mode-frame"><img alt="Character portrait"><video muted playsinline preload="auto" hidden></video><video muted playsinline preload="auto" hidden></video></div><div class="avatar-mode-status" role="status"></div></div><div class="avatar-mode-chat"></div><div class="avatar-mode-composer"></div><div class="avatar-studio" hidden><section class="avatar-studio-panel" role="dialog" aria-label="Avatar Studio"><h3>Avatar Studio</h3><p>Choose a portrait or idle video. Drag to pan; zoom starts with the whole image visible.</p><input class="avatar-studio-file" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm" aria-label="Choose avatar image or video"><div class="avatar-studio-frame"><img alt="Avatar framing preview" draggable="false"><video muted playsinline preload="metadata" hidden></video><video muted playsinline preload="metadata" hidden></video></div><div class="avatar-studio-controls"><label>Source <select class="avatar-studio-source"><option value="image">Still image</option><option value="video">Idle video</option></select></label></div><div class="avatar-studio-controls avatar-studio-video-controls" hidden><label>Start (seconds) <input class="avatar-trim-start" type="number" min="0" step="0.1" value="0"></label><label>End (seconds) <input class="avatar-trim-end" type="number" min="0.2" step="0.1"></label><label>Loop <select class="avatar-loop-mode"><option value="simple">Simple</option><option value="crossfade">Crossfade</option></select></label><label>Fade (seconds) <input class="avatar-loop-seconds" type="number" min="0.05" max="2" step="0.05" value="0.5"></label><button type="button" class="avatar-video-remove">Remove video</button></div><div class="avatar-studio-controls"><label>Frame <select class="avatar-studio-ratio"><option>1:1</option><option>4:3</option><option>3:4</option><option>16:9</option></select></label><label for="avatar-studio-zoom">Zoom</label><input id="avatar-studio-zoom" class="avatar-studio-zoom" type="range" min="1" max="4" step="0.01" value="1"><button type="button" class="avatar-studio-reset">Reset framing</button></div><p>Face detection readiness: future capability; not checked yet.</p><p class="avatar-studio-error" role="status"></p><div class="avatar-studio-controls"><button type="button" class="avatar-studio-save">Save avatar</button><button type="button" class="avatar-studio-remove">Remove custom avatar</button><button type="button" class="avatar-studio-cancel">Cancel</button></div></section></div></section>';
+    doc.body.appendChild(overlay);
+    const modal = overlay.querySelector('.avatar-mode-window');
+    const image = overlay.querySelector('.avatar-mode-stage img');
+    const title = overlay.querySelector('strong');
+    const status = overlay.querySelector('.avatar-mode-status');
+    const closeButton = overlay.querySelector('.avatar-mode-close');
+    const maxButton = overlay.querySelector('.avatar-mode-max');
+    const stageFrame = overlay.querySelector('.avatar-mode-frame');
+    let liveStop = () => {}, liveCharacter = () => {};
+    if (options.liveLipSync) {
+      const liveImage = doc.createElement('img');
+      liveImage.alt = ''; liveImage.hidden = true; liveImage.style.zIndex = '4';
+      stageFrame.appendChild(liveImage);
+      const controls = doc.createElement('div'); controls.className = 'avatar-live-controls';
+      const label = doc.createElement('label');
+      const toggle = doc.createElement('input'); toggle.type = 'checkbox';
+      const text = doc.createElement('span'); text.className = 'avatar-live-status'; text.setAttribute('role', 'status'); text.textContent = ' Lip-sync off';
+      label.appendChild(toggle); label.appendChild(doc.createTextNode('Lip-sync'));
+      const bufferLabel = doc.createElement('label');
+      const buffer = doc.createElement('input'); buffer.type = 'checkbox';
+      bufferLabel.appendChild(buffer); bufferLabel.appendChild(doc.createTextNode('Buffer speech 0.7s'));
+      controls.appendChild(label); controls.appendChild(bufferLabel); controls.appendChild(text);
+      modal.insertBefore(controls, overlay.querySelector('.avatar-mode-stage'));
+      let token = '', ownerKey = '', epoch = 0, job = '', pollTimer = null, audio = null;
+      const call = async (action, body, session = token, keepalive = false) => {
+        const response = await fetch('/api/avatar-live/' + action, {method:'POST', headers:session ? {'X-Avatar-Token':session} : {}, body:body || new FormData(), keepalive});
+        const result = await response.json();
+        if (!response.ok) throw Error(result.error || 'Worker unavailable');
+        return result;
+      };
+      const form = values => { const body = new FormData(); Object.keys(values).forEach(k => body.append(k, values[k])); return body; };
+      function cancelJob() {
+        if (pollTimer) root.clearTimeout(pollTimer);
+        pollTimer = null; liveImage.hidden = true;
+        if (job && token) call('cancel', form({job})).catch(() => {});
+        job = ''; audio = null;
+      }
+      liveStop = (keepalive = false) => {
+        ++epoch; cancelJob();
+        const old = token; token = ''; ownerKey = '';
+        if (old) call('stop', null, old, keepalive).catch(() => {});
+        toggle.checked = false; text.textContent = ' Lip-sync off';
+      };
+      liveCharacter = key => { if (ownerKey && key !== ownerKey) liveStop(); };
+      toggle.addEventListener('change', async () => {
+        if (!toggle.checked) { liveStop(); return; }
+        const attempt = ++epoch, key = keyNow(); ownerKey = key;
+        text.textContent = ' Starting lip-sync…';
+        try {
+          const started = await call('start', form({key}), '');
+          if (attempt !== epoch || overlay.hidden || key !== keyNow()) { call('stop', null, started.token).catch(() => {}); return; }
+          token = started.token;
+          while (attempt === epoch && toggle.checked) {
+            const state = await call('status');
+            if (state.state === 'error') throw Error(state.error || 'Worker error');
+            text.textContent = state.state === 'ready' ? ' Lip-sync ready' : ' Lip-sync: ' + state.state;
+            await new Promise(resolve => root.setTimeout(resolve, state.state === 'ready' ? 1000 : 500));
+          }
+        } catch (e) {
+          if (attempt === epoch) { liveStop(); text.textContent = ' Lip-sync: ' + e.message; }
+        }
+      });
+      root.addEventListener('hwui-avatar-audio', async event => {
+        if (!toggle.checked || !token || overlay.hidden || ownerKey !== keyNow() || text.textContent !== ' Lip-sync ready') return;
+        if (buffer.checked) event.detail.bufferMs = 700;
+        cancelJob();
+        const attempt = epoch, current = event.detail.audio, session = token;
+        audio = current;
+        try {
+          const wav = await (await fetch(event.detail.url)).blob();
+          if (attempt !== epoch || audio !== current || current.ended || ownerKey !== keyNow()) return;
+          const body = form({key:ownerKey}); body.append('audio', wav, 'speech.wav');
+          let result;
+          for (let tries = 0; tries < 6; tries++) {
+            if (attempt !== epoch || audio !== current || current.ended || ownerKey !== keyNow()) return;
+            try { result = await call('render', body, session); break; }
+            catch (e) {
+              if (!e.message.includes('Worker busy') || tries === 5 || attempt !== epoch || audio !== current || current.ended) throw e;
+              await new Promise(resolve => root.setTimeout(resolve, 100));
+            }
+          }
+          if (attempt !== epoch || audio !== current || current.ended || ownerKey !== keyNow()) {
+            call('cancel', form({job:result.job}), session).catch(() => {}); return;
+          }
+          job = result.job;
+          const finish = () => { if (audio === current) cancelJob(); };
+          current.addEventListener('ended', finish, {once:true});
+          current.addEventListener('pause', finish, {once:true});
+          let lastFrameTime = -1;
+          async function poll() {
+            if (attempt !== epoch || audio !== current || !job || current.paused || current.ended || ownerKey !== keyNow()) { finish(); return; }
+            try {
+              const result = await call('frame', form({job,time:current.currentTime}), session);
+              if (attempt !== epoch || audio !== current || current.paused || current.ended) return finish();
+              if (result.frame) { lastFrameTime = result.frame[0]; liveImage.src = 'data:image/jpeg;base64,' + result.frame[1]; liveImage.hidden = false; }
+              else if (lastFrameTime < 0 || current.currentTime - lastFrameTime > 0.2) liveImage.hidden = true;
+              pollTimer = root.setTimeout(poll, 65);
+            } catch (_) { if (audio === current) { finish(); text.textContent = ' Lip-sync unavailable'; } }
+          }
+          if (current.paused) current.addEventListener('playing', poll, {once:true}); else poll();
+        } catch (_) { if (attempt === epoch && audio === current) cancelJob(); }
+      });
+      root.addEventListener('hwui-avatar-end', event => { if (audio === event.detail.audio) cancelJob(); });
+      root.addEventListener('pagehide', () => liveStop(true));
+    }
+    const studio = overlay.querySelector('.avatar-studio');
+    const preview = overlay.querySelector('.avatar-studio-frame');
+    const previewImage = preview.querySelector('img');
+    const previewVideos = preview.querySelectorAll('video');
+    const stageVideos = stageFrame.querySelectorAll('video');
+    const previewVideo = previewVideos[0], stageVideo = stageVideos[0];
+    const file = overlay.querySelector('.avatar-studio-file');
+    const sourceSelect = overlay.querySelector('.avatar-studio-source');
+    const videoControls = overlay.querySelector('.avatar-studio-video-controls');
+    const trimStart = overlay.querySelector('.avatar-trim-start');
+    const trimEnd = overlay.querySelector('.avatar-trim-end');
+    const loopMode = overlay.querySelector('.avatar-loop-mode');
+    const loopSeconds = overlay.querySelector('.avatar-loop-seconds');
+    const ratio = overlay.querySelector('.avatar-studio-ratio');
+    const zoom = overlay.querySelector('.avatar-studio-zoom');
+    const error = overlay.querySelector('.avatar-studio-error');
+    let avatar = null, avatarKey = '', studioKey = '', localUrl = null, loadSequence = 0, pendingLoad = null, selectedKind = null, stageFailed = false, stageShown = false;
+    let frame = {ratio:'1:1',zoom:1,x:0,y:0}, frames = {};
+    const keyNow = () => String(options.getCharacterKey ? options.getCharacterKey() || '' : '');
+    const endpoint = key => '/api/avatar-studio/' + encodeURIComponent(key);
+    function applyFrame(el, value) {
+      const [w,h] = value.ratio.split(':').map(Number);
+      el.style.setProperty('--avatar-ratio', w + ' / ' + h);
+      el.style.setProperty('--avatar-max-width', (35 * w / h) + 'vh');
+      el.style.setProperty('--avatar-zoom', value.zoom);
+      el.style.setProperty('--avatar-x', (value.x * 100) + '%');
+      el.style.setProperty('--avatar-y', (value.y * 100) + '%');
+    }
+    function refreshPreview() { ratio.value = frame.ratio; zoom.value = frame.zoom; applyFrame(preview, frame); }
+    // Both views use the same muted trim loop and framing. Hard cuts depend on
+    // the source's first/last frame; no synthetic transition is manufactured.
+    const previewLoop = installAvatarVideoLoop(previewVideo, () => { error.textContent = 'Video could not play in this browser.'; }, previewVideos[1]);
+    const stageLoop = installAvatarVideoLoop(stageVideo, () => { stageFailed = true; stageShown = false; stageLoop.hide(); image.hidden = false; }, stageVideos[1]);
+    function showPreview() {
+      const isVideo = sourceSelect.value === 'video';
+      const src = selectedKind === sourceSelect.value && localUrl ? localUrl : isVideo ? avatar?.video?.url : avatar?.image_url;
+      videoControls.hidden = !isVideo;
+      previewImage.hidden = !!(isVideo && src);
+      if (isVideo && src) previewLoop.show(src, {start:Number(trimStart.value), end:Number(trimEnd.value)}, {mode:loopMode.value, seconds:Number(loopSeconds.value)});
+      else { previewLoop.hide(); previewImage.hidden = false; previewImage.src = src || sourceImage.getAttribute('src') || '/static/images/default.png'; }
+    }
+    async function loadAvatar(key) {
+      const sequence = ++loadSequence;
+      avatarKey = key; avatar = null; requestedImage = null; stageFailed = false;
+      if (!key) return;
+      try {
+        const response = await fetch(endpoint(key), {cache:'no-store'});
+        if (!response.ok) throw new Error('Avatar could not be loaded');
+        const data = await response.json();
+        if (loadSequence === sequence) { avatar = data.avatar; requestedImage = null; }
+      } catch (_) { if (loadSequence === sequence) avatar = null; }
+    }
+    function releaseLocal() { if (localUrl) { URL.revokeObjectURL(localUrl); localUrl = null; } selectedKind = null; }
+    function closeStudio() { studio.hidden = true; previewLoop.hide(); releaseLocal(); file.value = ''; }
+    overlay.querySelector('.avatar-studio-open').addEventListener('click', async () => {
+      studioKey = keyNow(); error.textContent = '';
+      if (!studioKey) { error.textContent = 'Select a character first.'; studio.hidden = false; return; }
+      if (avatarKey !== studioKey) pendingLoad = loadAvatar(studioKey);
+      if (pendingLoad) await pendingLoad;
+      if (studioKey !== keyNow()) { error.textContent = 'Character changed; reopen Avatar Studio.'; studio.hidden = false; return; }
+      const baseFrame = avatar ? avatar.frame : {ratio:'1:1',zoom:1,x:0,y:0};
+      frames = {image:{...baseFrame}, video:{...(avatar?.video?.frame || baseFrame)}};
+      sourceSelect.value = avatar?.source || 'image';
+      frame = frames[sourceSelect.value];
+      trimStart.value = avatar?.video?.trim?.start ?? 0;
+      trimEnd.value = avatar?.video?.trim?.end ?? '';
+      loopMode.value = avatar?.video?.loop?.mode || 'simple';
+      loopSeconds.value = avatar?.video?.loop?.seconds ?? 0.5;
+      refreshPreview(); studio.hidden = false; showPreview();
+    });
+    file.addEventListener('change', () => {
+      releaseLocal();
+      if (file.files[0]) {
+        selectedKind = /\.(mp4|webm)$/i.test(file.files[0].name) ? 'video' : 'image';
+        localUrl = URL.createObjectURL(file.files[0]); sourceSelect.value = selectedKind; frame = frames[selectedKind]; refreshPreview();
+        if (selectedKind === 'video') { trimStart.value = 0; trimEnd.value = ''; }
+      }
+      showPreview();
+    });
+    previewVideo.addEventListener('loadedmetadata', () => { if (!trimEnd.value && Number.isFinite(previewVideo.duration)) { trimEnd.value = previewVideo.duration.toFixed(3); showPreview(); } });
+    previewVideo.addEventListener('error', () => { if (!previewVideo.hidden) error.textContent = 'Video could not play in this browser.'; });
+    sourceSelect.addEventListener('change', () => { frame = frames[sourceSelect.value]; refreshPreview(); showPreview(); });
+    trimStart.addEventListener('change', showPreview);
+    trimEnd.addEventListener('change', showPreview);
+    loopMode.addEventListener('change', showPreview);
+    loopSeconds.addEventListener('change', showPreview);
+    ratio.addEventListener('change', () => { frame.ratio = ratio.value; refreshPreview(); });
+    zoom.addEventListener('input', () => { frame.zoom = Number(zoom.value); refreshPreview(); });
+    overlay.querySelector('.avatar-studio-reset').addEventListener('click', () => { frame = frames[sourceSelect.value] = {ratio:'1:1',zoom:1,x:0,y:0}; refreshPreview(); });
+    let drag = null;
+    preview.addEventListener('pointerdown', e => { drag = {x:e.clientX,y:e.clientY,px:frame.x,py:frame.y}; preview.setPointerCapture(e.pointerId); });
+    preview.addEventListener('pointermove', e => { if (!drag) return; const rect=preview.getBoundingClientRect(); frame.x=Math.max(-1,Math.min(1,drag.px+(e.clientX-drag.x)/rect.width)); frame.y=Math.max(-1,Math.min(1,drag.py+(e.clientY-drag.y)/rect.height)); refreshPreview(); });
+    preview.addEventListener('pointerup', () => { drag=null; });
+    preview.addEventListener('pointercancel', () => { drag=null; });
+    overlay.querySelector('.avatar-studio-cancel').addEventListener('click', closeStudio);
+    overlay.querySelector('.avatar-studio-save').addEventListener('click', async () => {
+      if (!studioKey || studioKey !== keyNow()) { error.textContent='Character changed; reopen Avatar Studio.'; return; }
+      const body = new FormData(); Object.keys(frame).forEach(k => body.append(k, frame[k])); body.append('source', sourceSelect.value);
+      if (file.files[0]) body.append(selectedKind, file.files[0]);
+      if (avatar?.video || selectedKind === 'video') { body.append('trim_start', trimStart.value); body.append('trim_end', trimEnd.value); body.append('loop_mode', loopMode.value); body.append('crossfade_seconds', loopSeconds.value); }
+      try { const response=await fetch(endpoint(studioKey),{method:'POST',body}); const data=await response.json(); if(!response.ok) throw new Error(data.error || 'Save failed'); liveStop(); await loadAvatar(studioKey); closeStudio(); update(); } catch(e) { error.textContent=e.message; }
+    });
+    overlay.querySelector('.avatar-studio-remove').addEventListener('click', async () => {
+      if (!studioKey || studioKey !== keyNow()) { error.textContent='Character changed; reopen Avatar Studio.'; return; }
+      try { const response=await fetch(endpoint(studioKey),{method:'DELETE'}); if(!response.ok) throw new Error('Remove failed'); liveStop(); await loadAvatar(studioKey); closeStudio(); update(); } catch(e) { error.textContent=e.message; }
+    });
+    overlay.querySelector('.avatar-video-remove').addEventListener('click', async () => {
+      if (!studioKey || studioKey !== keyNow()) { error.textContent='Character changed; reopen Avatar Studio.'; return; }
+      try { const response=await fetch(endpoint(studioKey)+'?asset=video',{method:'DELETE'}); if(!response.ok) throw new Error('Remove failed'); liveStop(); await loadAvatar(studioKey); closeStudio(); update(); } catch(e) { error.textContent=e.message; }
+    });
+    const tts = options.ttsId && doc.getElementById(options.ttsId);
+    const nodes = [chat, input].concat(tts ? [tts] : []);
+    let markers = [], timer = null, savedFocus = null, requestedImage = null;
+    function update() {
+      const name = sourceName.textContent.trim() || 'Character';
+      title.textContent = name + ' — Avatar Mode';
+      const key = keyNow(); if (key !== avatarKey) pendingLoad = loadAvatar(key);
+      liveCharacter(key);
+      const nextImage = avatar ? avatar.image_url : (sourceImage.getAttribute('src') || '/static/images/default.png');
+      const playVideo = !!(avatar?.source === 'video' && avatar.video && !stageFailed);
+      image.hidden = playVideo;
+      if (playVideo) { stageLoop.show(avatar.video.url, avatar.video.trim, avatar.video.loop); stageShown = true; } else if (stageShown) { stageLoop.hide(); stageShown = false; }
+      stageFrame.classList.toggle('framed', !!avatar);
+      applyFrame(stageFrame, avatar ? (playVideo ? (avatar.video.frame || avatar.frame) : avatar.frame) : {ratio:'1:1',zoom:1,x:0,y:0});
+      const fallbackImage = nextImage || sourceImage.getAttribute('src') || '/static/images/default.png';
+      if (requestedImage !== fallbackImage) { requestedImage = fallbackImage; image.src = fallbackImage; }
+      image.alt = name;
+      let speaking = false;
+      try { speaking = !!options.isSpeaking(); } catch (_) {}
+      status.textContent = speaking ? name + ' is speaking…' : name + ' is ready';
+      status.classList.toggle('speaking', speaking);
+    }
+    function recoverStage() {
+      if (doc.hidden || overlay.hidden || !stageFailed || !avatar?.video || avatar.source !== 'video') return;
+      stageFailed = false;
+      update();
+    }
+    doc.addEventListener('visibilitychange', recoverStage);
+    root.addEventListener('focus', recoverStage);
+    image.onerror = function () { if (!image.src.endsWith('/static/images/default.png')) image.src = '/static/images/default.png'; };
+    function open() {
+      if (!overlay.hidden) return;
+      savedFocus = doc.activeElement;
+      const scroll = chat.scrollTop;
+      markers = nodes.map(node => { const marker = doc.createComment('avatar-mode-return'); node.parentNode.insertBefore(marker, node); return marker; });
+      overlay.querySelector('.avatar-mode-chat').appendChild(chat);
+      overlay.querySelector('.avatar-mode-composer').appendChild(input);
+      if (tts) overlay.querySelector('.avatar-mode-tts').appendChild(tts);
+      overlay.hidden = false; chat.scrollTop = scroll; update();
+      timer = root.setInterval(update, 250); closeButton.focus();
+    }
+    function close() {
+      if (overlay.hidden) return;
+      liveStop();
+      closeStudio();
+      stageLoop.hide(); stageShown = false;
+      const scroll = chat.scrollTop;
+      nodes.forEach((node, i) => { markers[i].parentNode.insertBefore(node, markers[i]); markers[i].remove(); });
+      overlay.hidden = true; chat.scrollTop = scroll; root.clearInterval(timer); timer = null;
+      if (savedFocus && savedFocus.isConnected) savedFocus.focus();
+    }
+    openButton.addEventListener('click', open);
+    closeButton.addEventListener('click', close);
+    maxButton.addEventListener('click', () => { const on = modal.classList.toggle('maximised'); maxButton.setAttribute('aria-label', on ? 'Restore Avatar Mode size' : 'Maximise Avatar Mode'); });
+    overlay.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); if (!studio.hidden) closeStudio(); else close(); } });
+    return { open, close };
+  }
+
   const api = {
+    installAvatarMode,
+    installAvatarVideoLoop,
+    installAskCharacter,
+    normalizeAssistantSelection,
+    renderAssistantSelection,
     startReadinessStatus,
     CONTINUE_PREFIX_CHARS,
     LEGACY_AUTHOR_NOTE_PREFIX,
@@ -1304,8 +1975,10 @@
     migrateLegacyAuthorNote,
     pendingLegacyAuthorNote,
     renderStreamingAssistantText,
+    sessionMemoryInitiator,
     finishStreamingAssistantText,
     waitForReactionPaint,
+    createStreamScrollFollower,
   };
 
   root.HwuiChatCore = api;

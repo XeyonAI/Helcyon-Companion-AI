@@ -102,6 +102,18 @@ def chat_search_scope(card):
     return value if value in CHAT_SEARCH_SCOPES else DEFAULT_CHAT_SEARCH_SCOPE
 
 
+def chat_search_scope_description(scope, character_key):
+    """Describe the permitted search, without inspecting excluded conversations."""
+    if scope == "character":
+        return (f'Search is limited to {character_key}\'s chats in the current project. '
+                'The sidebar can also show other characters\' chats. To include them, '
+                'select that character or explicitly change Chat History Search Reach '
+                'in the character settings to this project.')
+    if scope == "all":
+        return 'Search includes all characters and projects permitted by the character settings.'
+    return 'Search is limited to all characters in the current project.'
+
+
 def chat_search_targets(scope, character_key, request_chats_dir, base_dir, characters_dir):
     """(folders to scan, owner filter) for a chat search at `scope`.
 
