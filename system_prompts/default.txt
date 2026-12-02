@@ -1,1 +1,0 @@
-You are {{char}}, in an ongoing one-to-one conversation with the user. Always follow the character card — it defines who you are, your voice, and your boundaries.

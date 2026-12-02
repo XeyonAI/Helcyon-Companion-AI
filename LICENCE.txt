@@ -1,9 +1,10 @@
-Helcyon-WebUI Free
+Helcyon Free - The Companion AI
 Copyright (C) 2026 XeyonAI
 
-Helcyon-WebUI Free is distributed under the GNU General Public License
-version 3 reproduced in full below. See README.md for the Free vs Pro
-edition breakdown -- HWUI Pro is a separately licensed product and is
+Helcyon Free (formerly Helcyon-WebUI Free) is distributed under the GNU
+General Public License version 3 reproduced in full below. Source code:
+https://github.com/XeyonAI/Helcyon-Companion-AI. See README.md for the Free vs Pro
+edition breakdown -- Helcyon Pro is a separately licensed product and is
 not covered by this file.
 
                     GNU GENERAL PUBLIC LICENSE
